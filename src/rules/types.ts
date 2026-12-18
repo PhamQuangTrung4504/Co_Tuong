@@ -31,9 +31,45 @@ export type TerminationReason =
   | 'repetition'
   | 'sixty-move'
   | 'insufficient'
+  | 'agreed-draw'
   | 'resign'
   | 'timeout-turn'
   | 'timeout-total';
+
+export type IllegalMoveCode =
+  | 'game-over'
+  | 'out-of-bounds'
+  | 'no-piece'
+  | 'wrong-turn'
+  | 'same-square'
+  | 'capture-own'
+  | 'general-palace'
+  | 'general-pattern'
+  | 'advisor-palace'
+  | 'advisor-pattern'
+  | 'elephant-river'
+  | 'elephant-eye'
+  | 'elephant-pattern'
+  | 'horse-leg'
+  | 'horse-pattern'
+  | 'chariot-blocked'
+  | 'chariot-pattern'
+  | 'cannon-jump-empty'
+  | 'cannon-screen'
+  | 'cannon-pattern'
+  | 'soldier-backward'
+  | 'soldier-side-before-river'
+  | 'soldier-pattern'
+  | 'flying-general'
+  | 'still-in-check'
+  | 'self-check';
+
+export interface MoveValidationResult {
+  valid: boolean;
+  code?: IllegalMoveCode;
+  title?: string;
+  message?: string;
+}
 
 export interface GameStatus {
   over: boolean;

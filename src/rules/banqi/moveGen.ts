@@ -1,16 +1,20 @@
 import {
+  isValidSquare,
   oppositeColor,
   squareIndex,
   type Color,
   type Move,
+  type MoveValidationResult,
   type Piece,
   type PieceType,
   type Square,
 } from '../types';
 import {
   areGeneralsFacing,
+  findSquareAttackers,
   generatePseudoMovesForPiece,
   isSquareAttackedBy,
+  validatePieceMovePattern,
 } from '../xiangqi/moveGen';
 import type { BanqiPiece, PublicBanqiPiece } from './types';
 
@@ -64,6 +68,55 @@ export function areBanqiGeneralsFacing(board: ReadonlyArray<BanqiLikePiece | nul
   return areGeneralsFacing(evalBoard);
 }
 
+function buildSplitBanqiAttackBoards(
+  board: ReadonlyArray<BanqiLikePiece | null>,
+  defenderColor: Color,
+): { hiddenViewBoard: (Piece | null)[]; revealedViewBoard: (Piece | null)[] } {
+  const hiddenViewBoard: (Piece | null)[] = new Array(90).fill(null);
+  const revealedViewBoard: (Piece | null)[] = new Array(90).fill(null);
+
+  for (let i = 0; i < 90; i++) {
+    const p = board[i];
+    if (!p) continue;
+    if (p.color === defenderColor) {
+      const friendlyPiece = toEvalPiece(p);
+      hiddenViewBoard[i] = friendlyPiece;
+      revealedViewBoard[i] = friendlyPiece;
+    } else if (!p.revealed) {
+      hiddenViewBoard[i] = { color: p.color, type: p.slotType };
+      revealedViewBoard[i] = { color: defenderColor, type: 'p' };
+    } else {
+      const enemyPiece = { color: p.color, type: p.actualType ?? p.slotType };
+      revealedViewBoard[i] = enemyPiece;
+      hiddenViewBoard[i] = { color: defenderColor, type: 'p' };
+    }
+  }
+
+  return { hiddenViewBoard, revealedViewBoard };
+}
+
+export function findBanqiCheckingSquares(
+  board: ReadonlyArray<BanqiLikePiece | null>,
+  color: Color,
+): Square[] {
+  const general = findBanqiGeneral(board, color);
+  if (!general) return [];
+  const enemy = oppositeColor(color);
+  const { hiddenViewBoard, revealedViewBoard } = buildSplitBanqiAttackBoards(board, color);
+
+  const combined = [
+    ...findSquareAttackers(hiddenViewBoard, general, enemy, false),
+    ...findSquareAttackers(revealedViewBoard, general, enemy, true),
+  ];
+  const seen = new Set<number>();
+  return combined.filter((sq) => {
+    const idx = squareIndex(sq.file, sq.rank);
+    if (seen.has(idx)) return false;
+    seen.add(idx);
+    return true;
+  });
+}
+
 /**
  * Checks if `color`'s General is attacked by any enemy piece (both unrevealed slot-type attackers
  * and revealed unlocked attackers, including cross-river Advisors & Elephants).
@@ -75,29 +128,7 @@ export function isBanqiInCheck(
   const general = findBanqiGeneral(board, color);
   if (!general) return true;
   const enemy = oppositeColor(color);
-
-  // Split enemy attackers into unrevealed (restricted rules) and revealed (unlocked Advisors/Elephants)
-  // For sliding blockers (Chariot/Cannon/Elephant eye/Horse leg), all pieces block regardless of reveal state.
-  const hiddenViewBoard: (Piece | null)[] = new Array(90).fill(null);
-  const revealedViewBoard: (Piece | null)[] = new Array(90).fill(null);
-
-  for (let i = 0; i < 90; i++) {
-    const p = board[i];
-    if (!p) continue;
-    if (p.color === color) {
-      const friendlyPiece = toEvalPiece(p);
-      hiddenViewBoard[i] = friendlyPiece;
-      revealedViewBoard[i] = friendlyPiece;
-    } else if (!p.revealed) {
-      hiddenViewBoard[i] = { color: p.color, type: p.slotType };
-      // Placeholder neutral blocker for revealedViewBoard so it acts as a screen/blocker without attacking
-      revealedViewBoard[i] = { color: color, type: 'p' };
-    } else {
-      const enemyPiece = { color: p.color, type: p.actualType ?? p.slotType };
-      revealedViewBoard[i] = enemyPiece;
-      hiddenViewBoard[i] = { color: color, type: 'p' };
-    }
-  }
+  const { hiddenViewBoard, revealedViewBoard } = buildSplitBanqiAttackBoards(board, color);
 
   return (
     isSquareAttackedBy(hiddenViewBoard, general, enemy, false) ||
@@ -125,17 +156,80 @@ export function applyBanqiMoveToBoard<T extends BanqiLikePiece>(
   return { nextBoard, captured };
 }
 
+export function validateBanqiMove<T extends BanqiLikePiece>(
+  board: ReadonlyArray<T | null>,
+  turn: Color,
+  move: Move,
+): MoveValidationResult {
+  if (
+    !isValidSquare(move.from.file, move.from.rank) ||
+    !isValidSquare(move.to.file, move.to.rank)
+  ) {
+    return {
+      valid: false,
+      code: 'out-of-bounds',
+      title: 'Nước đi không hợp lệ',
+      message: 'Vị trí nằm ngoài phạm vi bàn cờ.',
+    };
+  }
+
+  const rawPiece = board[squareIndex(move.from.file, move.from.rank)];
+  if (!rawPiece) {
+    return {
+      valid: false,
+      code: 'no-piece',
+      title: 'Không có quân cờ',
+      message: 'Ô xuất phát không có quân cờ.',
+    };
+  }
+
+  const evalBoard = board.map((p) => (p ? toEvalPiece(p) : null));
+  const { type, unlockedAdvisorsAndElephants } = effectiveMoveType(rawPiece);
+  const pattern = validatePieceMovePattern(
+    evalBoard,
+    turn,
+    move,
+    { color: rawPiece.color, type },
+    unlockedAdvisorsAndElephants,
+  );
+  if (!pattern.valid) return pattern;
+
+  const wasInCheck = isBanqiInCheck(board, turn);
+  const { nextBoard } = applyBanqiMoveToBoard(board, move);
+  if (areBanqiGeneralsFacing(nextBoard)) {
+    return {
+      valid: false,
+      code: 'flying-general',
+      title: 'Phạm luật lộ mặt Tướng',
+      message: 'Hai Tướng không được đối mặt trực tiếp trên cùng một cột.',
+    };
+  }
+  if (isBanqiInCheck(nextBoard, turn)) {
+    if (wasInCheck) {
+      return {
+        valid: false,
+        code: 'still-in-check',
+        title: 'TƯỚNG ĐANG BỊ CHIẾU!',
+        message:
+          'Nước đi này không thể bảo vệ Tướng của bạn. Hãy di chuyển Tướng, bắt quân đang chiếu hoặc thực hiện một nước đi phòng thủ hợp lệ.',
+      };
+    }
+    return {
+      valid: false,
+      code: 'self-check',
+      title: 'Nước đi không hợp lệ',
+      message: 'Không thể tự đưa Tướng vào thế bị chiếu.',
+    };
+  }
+  return { valid: true };
+}
+
 export function isBanqiMoveLegal<T extends BanqiLikePiece>(
   board: ReadonlyArray<T | null>,
   turn: Color,
   move: Move,
 ): boolean {
-  const piece = board[squareIndex(move.from.file, move.from.rank)];
-  if (!piece || piece.color !== turn) return false;
-  const { nextBoard } = applyBanqiMoveToBoard(board, move);
-  if (areBanqiGeneralsFacing(nextBoard)) return false;
-  if (isBanqiInCheck(nextBoard, turn)) return false;
-  return true;
+  return validateBanqiMove(board, turn, move).valid;
 }
 
 export function generateBanqiLegalMovesFrom<T extends BanqiLikePiece>(

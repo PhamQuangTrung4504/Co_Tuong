@@ -4,6 +4,7 @@ import {
   type Color,
   type GameStatus,
   type Move,
+  type MoveValidationResult,
   type PieceType,
   type RepetitionRule,
   type Square,
@@ -13,11 +14,13 @@ import { moveToUcci, ucciToMove } from '../xiangqi/board';
 import { formatXiangqiNotation } from '../xiangqi/rules';
 import {
   applyBanqiMoveToBoard,
+  findBanqiCheckingSquares,
   generateBanqiLegalMoves,
   generateBanqiLegalMovesFrom,
   isBanqiInCheck,
   isBanqiMoveLegal,
   toPublicBanqiBoard,
+  validateBanqiMove,
 } from './moveGen';
 import { BANQI_NON_KING_POOL, createInitialBanqiBoard } from './setup';
 import type {
@@ -155,9 +158,26 @@ export class BanqiGame {
     return generateBanqiLegalMovesFrom(this.board, this.turn, from);
   }
 
+  validateMove(move: Move): MoveValidationResult {
+    const st = this.status();
+    if (st.over) {
+      return {
+        valid: false,
+        code: 'game-over',
+        title: 'Ván đấu đã kết thúc',
+        message: 'Không thể tiếp tục đi quân khi ván đấu đã kết thúc.',
+      };
+    }
+    return validateBanqiMove(this.board, this.turn, move);
+  }
+
   isLegal(move: Move): boolean {
     if (this.status().over) return false;
     return isBanqiMoveLegal(this.board, this.turn, move);
+  }
+
+  getCheckingSquares(color = this.turn): Square[] {
+    return findBanqiCheckingSquares(this.board, color);
   }
 
   isCheck(color = this.turn): boolean {
@@ -395,6 +415,17 @@ export class BanqiGame {
       over: true,
       winner: oppositeColor(loser),
       reason: 'resign',
+      inCheck: isBanqiInCheck(this.board, this.turn),
+      legalMoveCount: 0,
+    };
+    return this.forcedStatus;
+  }
+
+  agreeDraw(): GameStatus {
+    this.forcedStatus = {
+      over: true,
+      winner: 'draw',
+      reason: 'agreed-draw',
       inCheck: isBanqiInCheck(this.board, this.turn),
       legalMoveCount: 0,
     };

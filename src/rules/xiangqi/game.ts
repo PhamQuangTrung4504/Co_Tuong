@@ -3,6 +3,7 @@ import {
   type Color,
   type GameStatus,
   type Move,
+  type MoveValidationResult,
   type RepetitionRule,
   type Square,
   type TerminationReason,
@@ -19,10 +20,12 @@ import {
 } from './board';
 import {
   applyMove,
+  findCheckingSquares,
   generateLegalMoves,
   generateLegalMovesFrom,
   isInCheck,
   isMoveLegalOnBoard,
+  validateXiangqiMoveOnBoard,
 } from './moveGen';
 import {
   evaluatePositionStatus,
@@ -94,9 +97,26 @@ export class XiangqiGame {
     return generateLegalMovesFrom(this.position, from);
   }
 
+  validateMove(move: Move): MoveValidationResult {
+    const st = this.status();
+    if (st.over) {
+      return {
+        valid: false,
+        code: 'game-over',
+        title: 'Ván đấu đã kết thúc',
+        message: 'Không thể tiếp tục đi quân khi ván đấu đã kết thúc.',
+      };
+    }
+    return validateXiangqiMoveOnBoard(this.position.board, this.position.turn, move);
+  }
+
   isLegal(move: Move): boolean {
     if (this.status().over) return false;
     return isMoveLegalOnBoard(this.position.board, this.position.turn, move);
+  }
+
+  getCheckingSquares(color = this.position.turn): Square[] {
+    return findCheckingSquares(this.position.board, color);
   }
 
   isCheck(color = this.position.turn): boolean {
@@ -198,6 +218,17 @@ export class XiangqiGame {
       over: true,
       winner: oppositeColor(loser),
       reason: 'resign',
+      inCheck: isInCheck(this.position.board, this.position.turn),
+      legalMoveCount: 0,
+    };
+    return this.forcedStatus;
+  }
+
+  agreeDraw(): GameStatus {
+    this.forcedStatus = {
+      over: true,
+      winner: 'draw',
+      reason: 'agreed-draw',
       inCheck: isInCheck(this.position.board, this.position.turn),
       legalMoveCount: 0,
     };
