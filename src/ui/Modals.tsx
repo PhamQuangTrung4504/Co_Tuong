@@ -1,34 +1,95 @@
 import { DIFFICULTY_LEVELS, DIFFICULTY_ORDER, type DifficultyId } from '../config/aiLevels';
 import { TIME_CONTROLS, TIME_CONTROL_ORDER, type TimeControlId } from '../config/timeControls';
 import type { GraphicsQuality } from '../persistence/settingsStore';
-import type { RepetitionRule, TerminationReason } from '../rules/types';
+import type { Color, RepetitionRule, TerminationReason } from '../rules/types';
 import { useGameStore } from '../state/gameStore';
 import styles from './Modals.module.css';
 
-function describeReason(reason: TerminationReason | null): string {
+function formatOutcomeHeadline(
+  winner: 'w' | 'b' | 'draw' | null,
+  playerColor: Color,
+  reason: TerminationReason | null,
+): { badge: string; heading: string; detail: string } {
+  const playerWon = winner === playerColor;
+  const sideLabel = playerWon ? 'BẠN CHIẾN THẮNG' : 'BẠN ĐÃ THUA';
+
   switch (reason) {
     case 'checkmate':
-      return 'Chiếu bí (Hết đường cứu Tướng)';
+      return {
+        badge: playerWon ? 'CHIẾU BÍ' : 'BỊ CHIẾU BÍ',
+        heading: `CHIẾU BÍ — ${sideLabel}`,
+        detail: playerWon
+          ? 'Tướng đối phương không còn đường cứu.'
+          : 'Tướng của bạn đã bị chiếu bí.',
+      };
     case 'stalemate':
-      return 'Hết nước đi hợp lệ (Thua theo luật Cờ Tướng)';
+      return {
+        badge: 'HẾT NƯỚC ĐI',
+        heading: playerWon
+          ? 'ĐỐI THỦ KHÔNG CÒN NƯỚC ĐI HỢP LỆ — BẠN CHIẾN THẮNG'
+          : 'HẾT NƯỚC ĐI HỢP LỆ — BẠN ĐÃ THUA',
+        detail: 'Theo luật Cờ Tướng, bên hết nước đi hợp lệ bị xử thua.',
+      };
     case 'perpetual-check':
-      return 'Phạm luật chiếu dai liên hoàn';
+      return {
+        badge: 'CHIẾU DAI',
+        heading: `PHẠM LUẬT CHIẾU DAI — ${sideLabel}`,
+        detail: 'Chiếu liên hoàn 3 lần theo luật Á Châu.',
+      };
     case 'perpetual-chase':
-      return 'Phạm luật đuổi quân liên hoàn';
+      return {
+        badge: 'ĐUỔI DAI',
+        heading: `PHẠM LUẬT ĐUỔI DAI — ${sideLabel}`,
+        detail: 'Truy đuổi quân liên hoàn 3 lần theo luật Á Châu.',
+      };
+    case 'agreed-draw':
+      return {
+        badge: 'HÒA CỜ',
+        heading: 'HAI BÊN ĐỒNG Ý HÒA',
+        detail: 'Đề nghị cầu hòa đã được AI chấp thuận.',
+      };
     case 'repetition':
-      return 'Lặp lại thế cờ 3 lần';
+      return {
+        badge: 'HÒA CỜ',
+        heading: 'HÒA DO LẶP NƯỚC 3 LẦN',
+        detail: 'Cùng một thế cờ lặp lại 3 lần cân bằng.',
+      };
     case 'sixty-move':
-      return '60 nước liên tiếp không ăn quân';
+      return {
+        badge: 'HÒA CỜ',
+        heading: 'HÒA THEO LUẬT 60 NƯỚC',
+        detail: '120 nửa nước liên tiếp không có quân nào bị ăn.',
+      };
     case 'insufficient':
-      return 'Hai bên không đủ quân công sát';
+      return {
+        badge: 'HÒA CỜ',
+        heading: 'HÒA DO KHÔNG ĐỦ QUÂN CÔNG SÁT',
+        detail: 'Hai bên chỉ còn Tướng, Sĩ, Tượng.',
+      };
     case 'resign':
-      return 'Xin đầu hàng';
+      return {
+        badge: 'ĐẦU HÀNG',
+        heading: 'BẠN ĐÃ XIN ĐẦU HÀNG',
+        detail: 'Ván đấu kết thúc với phần thắng cho AI.',
+      };
     case 'timeout-turn':
-      return 'Hết thời gian 1 phút mỗi lượt';
+      return {
+        badge: 'HẾT GIỜ LƯỢT',
+        heading: `HẾT 60 GIÂY MỖI LƯỢT — ${sideLabel}`,
+        detail: 'Bên đến lượt đã vượt quá giới hạn 1 phút mỗi lượt.',
+      };
     case 'timeout-total':
-      return 'Hết tổng thời gian ván đấu';
+      return {
+        badge: 'HẾT TỔNG GIỜ',
+        heading: `HẾT TỔNG THỜI GIAN — ${sideLabel}`,
+        detail: 'Tổng quỹ thời gian thi đấu đã về 00:00.',
+      };
     default:
-      return 'Ván đấu đã khép lại';
+      return {
+        badge: 'KẾT THÚC',
+        heading: 'Ván đấu đã kết thúc',
+        detail: '',
+      };
   }
 }
 
@@ -41,17 +102,18 @@ export function Modals() {
 
   const confirmModal = useGameStore((s) => s.confirmModal);
   const settingsOpen = useGameStore((s) => s.settingsOpen);
-  const rulesOpen = useGameStore((s) => s.rulesOpen);
 
   const setConfirmModal = useGameStore((s) => s.setConfirmModal);
   const setSettingsOpen = useGameStore((s) => s.setSettingsOpen);
-  const setRulesOpen = useGameStore((s) => s.setRulesOpen);
   const updateSettings = useGameStore((s) => s.updateSettings);
   const resignMatch = useGameStore((s) => s.resignMatch);
   const restartMatch = useGameStore((s) => s.restartMatch);
   const returnToMenu = useGameStore((s) => s.returnToMenu);
 
   const showResultModal = screen === 'game' && status.over;
+  const outcomeText = showResultModal
+    ? formatOutcomeHeadline(status.winner, playerColor, status.reason)
+    : null;
 
   return (
     <>
@@ -68,7 +130,7 @@ export function Modals() {
             <p className={styles.bodyText}>
               {confirmModal === 'resign'
                 ? 'Nếu đầu hàng, ván đấu hiện tại sẽ kết thúc với phần thắng thuộc về AI.'
-                : 'Tiến trình ván cờ hiện tại sẽ bị hủy và đồng hồ được đặt lại.'}
+                : 'Tiến trình ván cờ hiện tại sẽ được làm mới và đồng hồ đặt lại.'}
             </p>
             <div className={styles.footer}>
               <button
@@ -96,26 +158,22 @@ export function Modals() {
         </div>
       ) : null}
 
-      {showResultModal ? (
+      {showResultModal && outcomeText ? (
         <div className={styles.backdrop} role="dialog" aria-modal="true" data-testid="result-modal">
           <div className={styles.modal}>
-            <div className={styles.resultBadge}>
-              {status.winner === 'draw'
-                ? 'HÒA CỜ'
-                : status.winner === playerColor
-                  ? 'CHIẾN THẮNG'
-                  : 'THẤT BẠI'}
+            <div
+              className={`${styles.resultBadge} ${
+                status.winner === playerColor
+                  ? styles.badgeWin
+                  : status.winner === 'draw'
+                    ? styles.badgeDraw
+                    : styles.badgeLoss
+              }`}
+            >
+              {outcomeText.badge}
             </div>
-            <h3 className={styles.title}>
-              {status.winner === 'draw'
-                ? 'Ván đấu hòa'
-                : status.winner === playerColor
-                  ? 'Chúc mừng bạn đã thắng!'
-                  : 'AI đã giành chiến thắng'}
-            </h3>
-            <p className={styles.bodyText}>
-              Lý do: <strong>{describeReason(status.reason)}</strong>
-            </p>
+            <h3 className={styles.title}>{outcomeText.heading}</h3>
+            {outcomeText.detail ? <p className={styles.bodyText}>{outcomeText.detail}</p> : null}
             <p className={styles.metaText}>Tổng số nước đã đi: {moveHistory.length} nửa nước</p>
             <div className={styles.footer}>
               <button
@@ -146,7 +204,7 @@ export function Modals() {
 
             <div className={styles.formList}>
               <label className={styles.formRow}>
-                <span>Cấp độ AI mặc định</span>
+                <span>Độ khó AI mặc định</span>
                 <select
                   value={settings.defaultDifficulty}
                   onChange={(e) =>
@@ -178,7 +236,7 @@ export function Modals() {
               </label>
 
               <label className={styles.formRow}>
-                <span>Luật lặp nước</span>
+                <span>Chính sách lặp nước 3 lần</span>
                 <select
                   value={settings.repetitionRule}
                   onChange={(e) =>
@@ -191,16 +249,16 @@ export function Modals() {
               </label>
 
               <label className={styles.formRow}>
-                <span>Chất lượng đồ họa 3D</span>
+                <span>Chất lượng bóng đổ 2.5D</span>
                 <select
                   value={settings.graphicsQuality}
                   onChange={(e) =>
                     updateSettings({ graphicsQuality: e.target.value as GraphicsQuality })
                   }
                 >
-                  <option value="high">Cao (Bóng đổ 2K, HiDPI)</option>
+                  <option value="high">Cao (Bóng đổ mịn, HiDPI)</option>
                   <option value="medium">Trung bình (Cân bằng)</option>
-                  <option value="low">Tiết kiệm (Máy cấu hình nhẹ)</option>
+                  <option value="low">Nhẹ (Tiết kiệm pin)</option>
                 </select>
               </label>
 
@@ -210,7 +268,7 @@ export function Modals() {
                   checked={settings.soundEnabled}
                   onChange={(e) => updateSettings({ soundEnabled: e.target.checked })}
                 />
-                <span>Bật âm thanh hiệu ứng gỗ và cảnh báo giờ</span>
+                <span>Bật âm thanh gỗ và cảnh báo giờ</span>
               </label>
 
               <label className={styles.checkRow}>
@@ -219,7 +277,7 @@ export function Modals() {
                   checked={settings.reducedMotion}
                   onChange={(e) => updateSettings({ reducedMotion: e.target.checked })}
                 />
-                <span>Giảm chuyển động (Reduced Motion)</span>
+                <span>Giảm hiệu ứng chuyển động (Reduced Motion)</span>
               </label>
             </div>
 
@@ -231,81 +289,6 @@ export function Modals() {
                 data-testid="settings-close-btn"
               >
                 Đóng
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
-
-      {rulesOpen ? (
-        <div className={styles.backdrop} role="dialog" aria-modal="true" data-testid="rules-modal">
-          <div className={`${styles.modal} ${styles.wideModal}`}>
-            <h3 className={styles.title}>Luật chơi &amp; Thông tin Mã nguồn</h3>
-            <div className={styles.scrollContent}>
-              <h4>1. Cờ Tướng (Xiangqi)</h4>
-              <p>
-                Áp dụng đầy đủ 32 quân cờ chuẩn, cấm Tướng đối mặt trực tiếp (lộ mặt Tướng),
-                cấm tự đưa Tướng vào thế bị chiếu. Hết nước đi hợp lệ (chiếu bí hoặc hết cờ) bị
-                xử thua. Theo luật Á Châu mặc định, bên chiếu dai hoặc đuổi quân không được bảo vệ
-                liên hoàn gây lặp thế 3 lần sẽ bị xử thua.
-              </p>
-
-              <h4>2. Cờ Úp (Biến thể Việt Nam)</h4>
-              <p>
-                Hai quân Tướng đặt ngửa từ đầu. 30 quân còn lại (mỗi bên 2 Xe, 2 Mã, 2 Pháo, 2 Sĩ,
-                2 Tượng, 5 Tốt) được xáo trộn ngẫu nhiên và úp xuống tại 15 vị trí truyền thống.
-                Nước đi đầu tiên của quân còn úp tuân theo luật của vị trí nó đang đứng; sau khi
-                đi xong quân sẽ lập tức lật ngửa. Đặc trưng luật Việt Nam: <strong>Sĩ mở</strong>{' '}
-                được đi chéo 1 ô tự do khắp bàn cờ; <strong>Tượng mở</strong> được phép qua sông
-                (vẫn tuân thủ luật cản mắt Tượng). AI Cờ Úp chỉ nhận dữ liệu công khai và tuyệt đối
-                không biết danh tính quân úp.
-              </p>
-
-              <h4>3. Hệ thống thời gian</h4>
-              <p>
-                Mặc định mỗi người chơi có <strong>15 phút</strong> tổng thời gian và tối đa{' '}
-                <strong>1 phút</strong> cho mỗi lượt đi. Đồng hồ dùng mốc thời gian thực để không
-                sai lệch khi chuyển tab trình duyệt.
-              </p>
-
-              <h4>4. Giấy phép &amp; Mã nguồn mở</h4>
-              <p>
-                Dự án phát hành theo giấy phép <strong>AGPL-3.0-or-later</strong>. Engine Cờ Tướng
-                tích hợp{' '}
-                <a
-                  href="https://github.com/official-pikafish/Pikafish"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Pikafish
-                </a>{' '}
-                (GPL-3.0) qua{' '}
-                <a
-                  href="https://github.com/Maicarons/pikafish-js"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  pikafish-js
-                </a>{' '}
-                (AGPL-3.0-or-later) cùng trọng số Pikafish NNUE. Mã nguồn đầy đủ được lưu trữ tại{' '}
-                <a
-                  href="https://github.com/PhamQuangTrung4504/Co_Tuong"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  github.com/PhamQuangTrung4504/Co_Tuong
-                </a>
-                .
-              </p>
-            </div>
-            <div className={styles.footer}>
-              <button
-                type="button"
-                className={styles.primaryBtn}
-                onClick={() => setRulesOpen(false)}
-                data-testid="rules-close-btn"
-              >
-                Đã hiểu
               </button>
             </div>
           </div>

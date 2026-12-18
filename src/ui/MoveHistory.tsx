@@ -28,7 +28,7 @@ export function MoveHistory({ moves }: MoveHistoryProps) {
   return (
     <div className={styles.container}>
       <div className={styles.header}>
-        <span>Biên bản ván đấu</span>
+        <span>Lịch sử nước đi</span>
         <span className={styles.count}>{moves.length} nước</span>
       </div>
       <div className={styles.scrollArea} ref={listRef} data-testid="move-history">

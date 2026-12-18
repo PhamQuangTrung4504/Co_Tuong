@@ -42,7 +42,9 @@ export function GameScreen() {
   const engineStatus = useGameStore((s) => s.engineStatus);
   const engineTelemetry = useGameStore((s) => s.engineTelemetry);
   const aiThinking = useGameStore((s) => s.aiThinking);
+  const isAnimating = useGameStore((s) => s.isAnimating);
   const hintLoading = useGameStore((s) => s.hintLoading);
+  const hoveredPieceTooltip = useGameStore((s) => s.hoveredPieceTooltip);
   const turn = useGameStore((s) => s.turn);
   const status = useGameStore((s) => s.status);
   const moveHistory = useGameStore((s) => s.moveHistory);
@@ -53,13 +55,18 @@ export function GameScreen() {
   const paused = useGameStore((s) => s.paused);
   const checkBannerVisible = useGameStore((s) => s.checkBannerVisible);
   const revealBannerText = useGameStore((s) => s.revealBannerText);
+  const warningAlert = useGameStore((s) => s.warningAlert);
   const clockSnapshot = useGameStore((s) => s.clockSnapshot);
 
   const attachRenderer = useGameStore((s) => s.attachRenderer);
   const handleSquareSelect = useGameStore((s) => s.handleSquareSelect);
   const handleMoveAttempt = useGameStore((s) => s.handleMoveAttempt);
+  const handlePieceHover = useGameStore((s) => s.handlePieceHover);
+  const handleLockedBoardClick = useGameStore((s) => s.handleLockedBoardClick);
+  const dismissWarning = useGameStore((s) => s.dismissWarning);
   const requestHint = useGameStore((s) => s.requestHint);
   const undoLastTurn = useGameStore((s) => s.undoLastTurn);
+  const offerDraw = useGameStore((s) => s.offerDraw);
   const togglePause = useGameStore((s) => s.togglePause);
   const toggleSound = useGameStore((s) => s.toggleSound);
   const toggleCameraAngle = useGameStore((s) => s.toggleCameraAngle);
@@ -75,13 +82,21 @@ export function GameScreen() {
     const renderer = new BoardRenderer3D(el, {
       onSquareSelect: (sq) => handleSquareSelect(sq),
       onMoveAttempt: (move) => handleMoveAttempt(move),
+      onLockedClick: () => handleLockedBoardClick(),
+      onPieceHover: (info) => handlePieceHover(info),
     });
     attachRenderer(renderer);
     return () => {
       attachRenderer(null);
       renderer.destroy();
     };
-  }, [attachRenderer, handleSquareSelect, handleMoveAttempt]);
+  }, [
+    attachRenderer,
+    handleSquareSelect,
+    handleMoveAttempt,
+    handleLockedBoardClick,
+    handlePieceHover,
+  ]);
 
   const aiColor = oppositeColor(playerColor);
   const aiCaptures = aiColor === 'w' ? capturedByRed : capturedByBlack;
@@ -142,11 +157,42 @@ export function GameScreen() {
           <ClockDisplay color={aiColor} snapshot={clockSnapshot} isActive={isAiTurn} />
         </header>
 
-        {/* 3D Board Viewport */}
+        {/* 2.5D Board Viewport */}
         <div className={styles.boardStage}>
           <div className={styles.canvasHost} ref={boardHostRef} data-testid="board-3d-host" />
 
-          {checkBannerVisible && !status.over ? (
+          {warningAlert ? (
+            <div
+              key={warningAlert.id}
+              className={`${styles.warningPopup} ${
+                warningAlert.severity === 'error'
+                  ? styles.warnError
+                  : warningAlert.severity === 'warning'
+                    ? styles.warnAmber
+                    : styles.warnInfo
+              }`}
+              role="alert"
+              data-testid="illegal-move-popup"
+            >
+              <span className={styles.warnIcon} aria-hidden="true">
+                {warningAlert.severity === 'info' ? 'ⓘ' : '⚠'}
+              </span>
+              <div className={styles.warnContent}>
+                <strong className={styles.warnTitle}>{warningAlert.title}</strong>
+                <span className={styles.warnMessage}>{warningAlert.message}</span>
+              </div>
+              <button
+                type="button"
+                className={styles.warnClose}
+                onClick={dismissWarning}
+                aria-label="Đóng thông báo"
+              >
+                ✕
+              </button>
+            </div>
+          ) : null}
+
+          {checkBannerVisible && !status.over && !warningAlert ? (
             <div className={styles.checkBanner} role="status" data-testid="check-banner">
               CHIẾU TƯỚNG
             </div>
@@ -158,11 +204,25 @@ export function GameScreen() {
             </div>
           ) : null}
 
+          {hoveredPieceTooltip && !paused ? (
+            <div
+              className={styles.pieceTooltip}
+              style={{
+                left: `${hoveredPieceTooltip.clientX + 14}px`,
+                top: `${Math.max(12, hoveredPieceTooltip.clientY - 38)}px`,
+              }}
+              data-testid="piece-tooltip"
+            >
+              <strong>{hoveredPieceTooltip.label}</strong>
+              {hoveredPieceTooltip.sublabel ? <small>{hoveredPieceTooltip.sublabel}</small> : null}
+            </div>
+          ) : null}
+
           {paused && !status.over ? (
             <div className={styles.pauseOverlay} data-testid="pause-overlay">
               <div className={styles.pauseBox}>
                 <h3>Đã tạm dừng</h3>
-                <p>Đồng hồ đang dừng. Nhấn Tiếp tục để chơi tiếp.</p>
+                <p>Đồng hồ đang dừng. Nhấn Tiếp tục để tiếp tục ván đấu.</p>
                 <button
                   type="button"
                   className={styles.resumeBtn}
@@ -212,10 +272,10 @@ export function GameScreen() {
         <div className={styles.sideHeader}>
           <div>
             <div className={styles.sideMode}>
-              {mode === 'xiangqi' ? 'CỜ TƯỚNG' : 'CỜ ÚP'}
+              {mode === 'xiangqi' ? 'Cờ Tướng' : 'Cờ Úp'}
             </div>
             <div className={styles.sideSub}>
-              Cấp độ: {DIFFICULTY_LEVELS[difficulty].label}
+              AI: {DIFFICULTY_LEVELS[difficulty].label}
             </div>
           </div>
           <button
@@ -241,7 +301,7 @@ export function GameScreen() {
             type="button"
             className={styles.actionBtn}
             onClick={requestHint}
-            disabled={!isPlayerTurn || paused || aiThinking || hintLoading}
+            disabled={!isPlayerTurn || paused || aiThinking || isAnimating || hintLoading}
             data-testid="hint-btn"
           >
             {hintLoading ? 'Đang tìm…' : 'Gợi ý'}
@@ -251,11 +311,21 @@ export function GameScreen() {
             type="button"
             className={styles.actionBtn}
             onClick={undoLastTurn}
-            disabled={!canUndo || paused || status.over}
-            title={undoBlockedReason ?? 'Quay lại nước đi trước'}
+            disabled={!canUndo || paused || aiThinking || isAnimating || status.over}
+            title={undoBlockedReason ?? 'Quay lại trước lượt đi của bạn'}
             data-testid="undo-btn"
           >
             Đi lại
+          </button>
+
+          <button
+            type="button"
+            className={styles.actionBtn}
+            onClick={offerDraw}
+            disabled={status.over || paused || aiThinking || isAnimating}
+            data-testid="draw-btn"
+          >
+            Cầu hòa
           </button>
 
           <button
@@ -309,7 +379,7 @@ export function GameScreen() {
             onClick={toggleCameraAngle}
             data-testid="camera-toggle-btn"
           >
-            {settings.cameraAngle === 'classic-3d' ? 'Góc nhìn: 3D' : 'Góc nhìn: Phẳng'}
+            {settings.cameraAngle === 'classic-3d' ? 'Góc nhìn: 2.5D' : 'Góc nhìn: Phẳng'}
           </button>
           <button
             type="button"

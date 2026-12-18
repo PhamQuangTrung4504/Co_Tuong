@@ -3,7 +3,7 @@
   flex-direction: column;
   flex: 1;
   min-height: 0;
-  background: rgba(16, 18, 22, 0.72);
+  background: var(--surface-subtle);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   overflow: hidden;
@@ -14,66 +14,69 @@
   align-items: center;
   justify-content: space-between;
   padding: 0.55rem 0.85rem;
-  font-size: 0.78rem;
+  font-size: 0.82rem;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
   color: var(--text-secondary);
+  background: var(--surface-panel);
   border-bottom: 1px solid var(--border-subtle);
 }
 
 .count {
   font-family: var(--font-mono);
-  font-size: 0.75rem;
-  color: var(--gold);
+  font-size: 0.78rem;
+  color: var(--accent-jade);
+  font-weight: 600;
 }
 
 .scrollArea {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 0.4rem 0.65rem;
+  padding: 0.35rem 0.65rem;
 }
 
 .empty {
-  padding: 1.4rem 0.5rem;
+  padding: 1.5rem 0.5rem;
   text-align: center;
   color: var(--text-muted);
-  font-size: 0.85rem;
+  font-size: 0.86rem;
 }
 
 .table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.82rem;
+  font-size: 0.84rem;
 }
 
-.row {
-  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+.row:nth-child(even) {
+  background: rgba(255, 255, 255, 0.55);
 }
 
 .num {
   width: 2.1rem;
-  padding: 0.34rem 0.25rem;
+  padding: 0.36rem 0.25rem;
   font-family: var(--font-mono);
-  font-size: 0.75rem;
+  font-size: 0.78rem;
   color: var(--text-muted);
 }
 
 .cell {
-  padding: 0.34rem 0.3rem;
+  padding: 0.36rem 0.3rem;
   width: 46%;
 }
 
 .redMove {
-  color: #f0b7a8;
+  color: var(--accent-vermilion);
+  font-weight: 600;
 }
 
 .blackMove {
-  color: #b7dbd0;
+  color: #1e293b;
+  font-weight: 600;
 }
 
 .checkMove {
-  color: #ff8e86;
-  font-weight: 600;
+  color: #9e1c14;
+  font-weight: 700;
+  text-decoration: underline dotted;
 }

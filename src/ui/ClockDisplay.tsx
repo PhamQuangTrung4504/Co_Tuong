@@ -32,14 +32,14 @@ export function ClockDisplay({ color, snapshot, isActive }: ClockDisplayProps) {
       data-testid={`clock-${color}`}
     >
       <div className={styles.block}>
-        <span className={styles.label}>Tổng</span>
+        <span className={styles.label}>Tổng giờ</span>
         <span className={styles.value} data-testid={`clock-total-${color}`}>
           {formatClockMs(totalMs)}
         </span>
       </div>
       <div className={styles.divider} />
       <div className={styles.block}>
-        <span className={styles.label}>Lượt</span>
+        <span className={styles.label}>Mỗi lượt</span>
         <span className={styles.value} data-testid={`clock-turn-${color}`}>
           {formatClockMs(turnMs)}
         </span>

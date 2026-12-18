@@ -1,35 +1,29 @@
-import { useEffect, useRef, useState } from 'react';
-import { DIFFICULTY_LEVELS, DIFFICULTY_ORDER, type DifficultyId } from '../config/aiLevels';
+import { useEffect, useRef } from 'react';
+import { DIFFICULTY_LEVELS } from '../config/aiLevels';
 import { TIME_CONTROLS } from '../config/timeControls';
 import { MenuPreview3D } from '../renderer/MenuPreview3D';
-import type { Color, GameMode } from '../rules/types';
+import type { GameMode } from '../rules/types';
 import { useGameStore } from '../state/gameStore';
 import styles from './ModeSelectScreen.module.css';
 
 interface ModeCardProps {
   mode: GameMode;
   title: string;
+  tag: string;
   subtitle: string;
   highlights: string[];
-  difficulty: DifficultyId;
-  playerColor: Color;
   reducedMotion: boolean;
-  onDifficultyChange: (d: DifficultyId) => void;
-  onColorChange: (c: Color) => void;
-  onStart: () => void;
+  onSelect: () => void;
 }
 
 function ModeCard({
   mode,
   title,
+  tag,
   subtitle,
   highlights,
-  difficulty,
-  playerColor,
   reducedMotion,
-  onDifficultyChange,
-  onColorChange,
-  onStart,
+  onSelect,
 }: ModeCardProps) {
   const previewRef = useRef<HTMLDivElement | null>(null);
 
@@ -49,7 +43,7 @@ function ModeCard({
             <h2 className={styles.cardTitle}>{title}</h2>
             <p className={styles.cardSubtitle}>{subtitle}</p>
           </div>
-          <span className={styles.modeTag}>{mode === 'xiangqi' ? 'TRUYỀN THỐNG' : 'THÔNG TIN ẨN'}</span>
+          <span className={styles.modeTag}>{tag}</span>
         </div>
 
         <ul className={styles.highlights}>
@@ -58,42 +52,13 @@ function ModeCard({
           ))}
         </ul>
 
-        <div className={styles.selectors}>
-          <label className={styles.field}>
-            <span>Cấp độ AI</span>
-            <select
-              value={difficulty}
-              onChange={(e) => onDifficultyChange(e.target.value as DifficultyId)}
-              data-testid={`select-difficulty-${mode}`}
-            >
-              {DIFFICULTY_ORDER.map((id) => (
-                <option key={id} value={id}>
-                  {DIFFICULTY_LEVELS[id].label}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className={styles.field}>
-            <span>Phe của bạn</span>
-            <select
-              value={playerColor}
-              onChange={(e) => onColorChange(e.target.value as Color)}
-              data-testid={`select-color-${mode}`}
-            >
-              <option value="w">Đỏ (Đi trước)</option>
-              <option value="b">Đen (Đi sau)</option>
-            </select>
-          </label>
-        </div>
-
         <button
           type="button"
           className={styles.startButton}
-          onClick={onStart}
+          onClick={onSelect}
           data-testid={`start-${mode}`}
         >
-          Bắt đầu {title}
+          Chọn {title}
         </button>
       </div>
     </article>
@@ -102,15 +67,13 @@ function ModeCard({
 
 export function ModeSelectScreen() {
   const settings = useGameStore((s) => s.settings);
-  const startMatch = useGameStore((s) => s.startMatch);
+  const savedMatch = useGameStore((s) => s.savedMatch);
+  const openSetup = useGameStore((s) => s.openSetup);
+  const resumeSavedMatch = useGameStore((s) => s.resumeSavedMatch);
+  const discardSavedMatch = useGameStore((s) => s.discardSavedMatch);
   const setRulesOpen = useGameStore((s) => s.setRulesOpen);
   const setSettingsOpen = useGameStore((s) => s.setSettingsOpen);
   const preloadXiangqiEngine = useGameStore((s) => s.preloadXiangqiEngine);
-
-  const [xqDifficulty, setXqDifficulty] = useState<DifficultyId>(settings.defaultDifficulty);
-  const [xqColor, setXqColor] = useState<Color>(settings.defaultPlayerColor);
-  const [bqDifficulty, setBqDifficulty] = useState<DifficultyId>(settings.defaultDifficulty);
-  const [bqColor, setBqColor] = useState<Color>(settings.defaultPlayerColor);
 
   useEffect(() => {
     preloadXiangqiEngine();
@@ -126,8 +89,8 @@ export function ModeSelectScreen() {
             帥
           </div>
           <div>
-            <h1 className={styles.title}>KỲ ĐẠO</h1>
-            <p className={styles.tagline}>Cờ Tướng &amp; Cờ Úp 3D · Chiến thuật AI chuyên sâu</p>
+            <h1 className={styles.title}>Kỳ Đạo</h1>
+            <p className={styles.tagline}>Cờ Tướng &amp; Cờ Úp 2.5D · Đấu trí cùng AI chuyên sâu</p>
           </div>
         </div>
 
@@ -138,7 +101,7 @@ export function ModeSelectScreen() {
             onClick={() => setRulesOpen(true)}
             data-testid="open-rules-btn"
           >
-            Luật chơi &amp; Bản quyền
+            Hướng dẫn &amp; Luật chơi
           </button>
           <button
             type="button"
@@ -151,60 +114,70 @@ export function ModeSelectScreen() {
         </div>
       </header>
 
+      {savedMatch ? (
+        <section className={styles.resumeBar} data-testid="resume-match-banner">
+          <div>
+            <strong>Có ván Cờ Tướng chưa hoàn thành</strong>
+            <span>
+              {' '}
+              ({savedMatch.movesUcci.length} nước · {DIFFICULTY_LEVELS[savedMatch.difficulty]?.label})
+            </span>
+          </div>
+          <div className={styles.resumeActions}>
+            <button
+              type="button"
+              className={styles.resumeBtn}
+              onClick={resumeSavedMatch}
+              data-testid="resume-saved-btn"
+            >
+              Tiếp tục ván đấu
+            </button>
+            <button
+              type="button"
+              className={styles.discardBtn}
+              onClick={discardSavedMatch}
+              data-testid="discard-saved-btn"
+            >
+              Bỏ qua
+            </button>
+          </div>
+        </section>
+      ) : null}
+
       <main className={styles.grid}>
         <ModeCard
           mode="xiangqi"
           title="Cờ Tướng"
-          subtitle="Chuẩn thi đấu quốc tế & luật Á Châu"
+          tag="Truyền thống"
+          subtitle="Chuẩn luật thi đấu quốc tế & Á Châu"
           highlights={[
-            'Đầy đủ 32 quân, kiểm tra đối mặt Tướng, chiếu bí và hết nước đi',
-            'Xử lý lặp nước, chiếu dai, đuổi dai và luật 60 nước không ăn quân',
-            'AI Pikafish NNUE WASM kết hợp engine chiến thuật dự phòng trong Worker',
+            'Đầy đủ 32 quân, kiểm tra chặt chẽ chiếu tướng, lộ mặt Tướng và hết nước đi',
+            'Xử lý lặp nước 3 lần (chiếu dai, đuổi dai), cầu hòa và luật 60 nước',
+            'Tích hợp AI Pikafish NNUE WebAssembly cùng 5 cấp độ chiến thuật',
           ]}
-          difficulty={xqDifficulty}
-          playerColor={xqColor}
           reducedMotion={settings.reducedMotion}
-          onDifficultyChange={setXqDifficulty}
-          onColorChange={setXqColor}
-          onStart={() =>
-            startMatch({
-              mode: 'xiangqi',
-              difficulty: xqDifficulty,
-              playerColor: xqColor,
-              timeControlId: settings.timeControlId,
-            })
-          }
+          onSelect={() => openSetup('xiangqi')}
         />
 
         <ModeCard
           mode="banqi"
           title="Cờ Úp"
+          tag="Thông tin ẩn"
           subtitle="Biến thể Cờ Úp Việt Nam · Sĩ Tượng qua sông"
           highlights={[
-            '30 quân úp ngẫu nhiên theo vị trí chuẩn; lật quân sau nước đi đầu tiên',
-            'Sĩ và Tượng khi mở được tự do qua sông tấn công và chiếu Tướng',
-            'AI thông tin ẩn đánh giá xác suất và rủi ro, tuyệt đối không gian lận',
+            '30 quân úp ngẫu nhiên; nước đầu đi theo vị trí và lật ngửa sau khi di chuyển',
+            'Sĩ mở đi chéo tự do khắp bàn cờ, Tượng mở qua sông tấn công',
+            'AI thông tin ẩn đánh giá xác suất và rủi ro, tuyệt đối không biết trước quân úp',
           ]}
-          difficulty={bqDifficulty}
-          playerColor={bqColor}
           reducedMotion={settings.reducedMotion}
-          onDifficultyChange={setBqDifficulty}
-          onColorChange={setBqColor}
-          onStart={() =>
-            startMatch({
-              mode: 'banqi',
-              difficulty: bqDifficulty,
-              playerColor: bqColor,
-              timeControlId: settings.timeControlId,
-            })
-          }
+          onSelect={() => openSetup('banqi')}
         />
       </main>
 
       <footer className={styles.footer}>
         <span>Đồng hồ mặc định: {activeTimeLabel}</span>
         <span>·</span>
-        <span>Chạy hoàn toàn trên trình duyệt (Static WebAssembly)</span>
+        <span>Hoạt động trực tiếp trên trình duyệt với WebAssembly &amp; Web Workers</span>
       </footer>
     </div>
   );
