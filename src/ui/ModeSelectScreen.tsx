@@ -4,6 +4,8 @@ import { TIME_CONTROLS } from '../config/timeControls';
 import { MenuPreview3D } from '../renderer/MenuPreview3D';
 import type { GameMode } from '../rules/types';
 import { useGameStore } from '../state/gameStore';
+import btn from './GameButton.module.css';
+import { IconBook, IconCheck, IconClock, IconPlay, IconSettings } from './Icons';
 import styles from './ModeSelectScreen.module.css';
 
 interface ModeCardProps {
@@ -35,30 +37,42 @@ function ModeCard({
   }, [mode, reducedMotion]);
 
   return (
-    <article className={styles.card} data-testid={`mode-card-${mode}`}>
-      <div className={styles.previewFrame} ref={previewRef} />
+    <article
+      className={`${styles.card} ${mode === 'xiangqi' ? styles.cardXiangqi : styles.cardBanqi}`}
+      data-testid={`mode-card-${mode}`}
+    >
+      <div className={styles.previewStage}>
+        <div className={styles.previewFrame} ref={previewRef} />
+        <span className={`${styles.modeRibbon} ${mode === 'xiangqi' ? styles.ribbonGold : styles.ribbonJade}`}>
+          {tag}
+        </span>
+      </div>
+
       <div className={styles.cardBody}>
         <div className={styles.cardHeader}>
-          <div>
-            <h2 className={styles.cardTitle}>{title}</h2>
-            <p className={styles.cardSubtitle}>{subtitle}</p>
-          </div>
-          <span className={styles.modeTag}>{tag}</span>
+          <h2 className={styles.cardTitle}>{title}</h2>
+          <p className={styles.cardSubtitle}>{subtitle}</p>
         </div>
 
         <ul className={styles.highlights}>
           {highlights.map((item) => (
-            <li key={item}>{item}</li>
+            <li key={item}>
+              <span className={styles.bulletIcon}>
+                <IconCheck size={14} />
+              </span>
+              <span>{item}</span>
+            </li>
           ))}
         </ul>
 
         <button
           type="button"
-          className={styles.startButton}
+          className={`${btn.btn} ${btn.lg} ${mode === 'xiangqi' ? btn.gold : btn.primary} ${styles.startButton}`}
           onClick={onSelect}
           data-testid={`start-${mode}`}
         >
-          Chọn {title}
+          <IconPlay size={16} />
+          <span>Chơi {title}</span>
         </button>
       </div>
     </article>
@@ -83,102 +97,122 @@ export function ModeSelectScreen() {
 
   return (
     <div className={styles.screen}>
-      <header className={styles.header}>
-        <div className={styles.brand}>
-          <div className={styles.emblem} aria-hidden="true">
-            帥
-          </div>
-          <div>
-            <h1 className={styles.title}>Kỳ Đạo</h1>
-            <p className={styles.tagline}>Cờ Tướng &amp; Cờ Úp 2.5D · Đấu trí cùng AI chuyên sâu</p>
-          </div>
-        </div>
+      {/* Restrained stylized courtyard silhouette backdrop */}
+      <svg className={styles.backdropArt} viewBox="0 0 1440 420" preserveAspectRatio="none" aria-hidden="true">
+        <path
+          d="M0 320 Q240 245 480 290 T960 270 T1440 300 L1440 420 L0 420 Z"
+          fill="rgba(16, 42, 42, 0.42)"
+        />
+        <path
+          d="M0 365 Q360 315 720 350 T1440 335 L1440 420 L0 420 Z"
+          fill="rgba(12, 32, 32, 0.56)"
+        />
+      </svg>
 
-        <div className={styles.headerActions}>
-          <button
-            type="button"
-            className={styles.ghostBtn}
-            onClick={() => setRulesOpen(true)}
-            data-testid="open-rules-btn"
-          >
-            Hướng dẫn &amp; Luật chơi
-          </button>
-          <button
-            type="button"
-            className={styles.ghostBtn}
-            onClick={() => setSettingsOpen(true)}
-            data-testid="open-settings-menu-btn"
-          >
-            Cài đặt
-          </button>
-        </div>
-      </header>
-
-      {savedMatch ? (
-        <section className={styles.resumeBar} data-testid="resume-match-banner">
-          <div>
-            <strong>Có ván Cờ Tướng chưa hoàn thành</strong>
-            <span>
-              {' '}
-              ({savedMatch.movesUcci.length} nước · {DIFFICULTY_LEVELS[savedMatch.difficulty]?.label})
-            </span>
+      <div className={styles.inner}>
+        <header className={styles.header}>
+          <div className={styles.brand}>
+            <div className={styles.emblem} aria-hidden="true">
+              <span>帥</span>
+            </div>
+            <div>
+              <h1 className={styles.title}>Kỳ Đạo</h1>
+              <p className={styles.tagline}>Kỳ đài Cờ Tướng &amp; Cờ Úp 2.5D · Trí tuệ nhân tạo Pikafish</p>
+            </div>
           </div>
-          <div className={styles.resumeActions}>
+
+          <div className={styles.headerActions}>
             <button
               type="button"
-              className={styles.resumeBtn}
-              onClick={resumeSavedMatch}
-              data-testid="resume-saved-btn"
+              className={`${btn.btn} ${btn.teal}`}
+              onClick={() => setRulesOpen(true)}
+              data-testid="open-rules-btn"
             >
-              Tiếp tục ván đấu
+              <IconBook size={16} />
+              <span>Hướng dẫn &amp; Luật chơi</span>
             </button>
             <button
               type="button"
-              className={styles.discardBtn}
-              onClick={discardSavedMatch}
-              data-testid="discard-saved-btn"
+              className={`${btn.btn} ${btn.teal}`}
+              onClick={() => setSettingsOpen(true)}
+              data-testid="open-settings-menu-btn"
             >
-              Bỏ qua
+              <IconSettings size={16} />
+              <span>Cài đặt</span>
             </button>
           </div>
-        </section>
-      ) : null}
+        </header>
 
-      <main className={styles.grid}>
-        <ModeCard
-          mode="xiangqi"
-          title="Cờ Tướng"
-          tag="Truyền thống"
-          subtitle="Chuẩn luật thi đấu quốc tế & Á Châu"
-          highlights={[
-            'Đầy đủ 32 quân, kiểm tra chặt chẽ chiếu tướng, lộ mặt Tướng và hết nước đi',
-            'Xử lý lặp nước 3 lần (chiếu dai, đuổi dai), cầu hòa và luật 60 nước',
-            'Tích hợp AI Pikafish NNUE WebAssembly cùng 5 cấp độ chiến thuật',
-          ]}
-          reducedMotion={settings.reducedMotion}
-          onSelect={() => openSetup('xiangqi')}
-        />
+        {savedMatch ? (
+          <section className={styles.resumeBar} data-testid="resume-match-banner">
+            <div className={styles.resumeInfo}>
+              <span className={styles.resumeBadge}>Ván đấu dang dở</span>
+              <strong>Cờ Tướng · {savedMatch.movesUcci.length} nước</strong>
+              <span className={styles.resumeMeta}>
+                ({DIFFICULTY_LEVELS[savedMatch.difficulty]?.label})
+              </span>
+            </div>
+            <div className={styles.resumeActions}>
+              <button
+                type="button"
+                className={`${btn.btn} ${btn.sm} ${btn.primary}`}
+                onClick={resumeSavedMatch}
+                data-testid="resume-saved-btn"
+              >
+                <IconPlay size={14} />
+                <span>Tiếp tục ván đấu</span>
+              </button>
+              <button
+                type="button"
+                className={`${btn.btn} ${btn.sm} ${btn.secondary}`}
+                onClick={discardSavedMatch}
+                data-testid="discard-saved-btn"
+              >
+                Bỏ qua
+              </button>
+            </div>
+          </section>
+        ) : null}
 
-        <ModeCard
-          mode="banqi"
-          title="Cờ Úp"
-          tag="Thông tin ẩn"
-          subtitle="Biến thể Cờ Úp Việt Nam · Sĩ Tượng qua sông"
-          highlights={[
-            '30 quân úp ngẫu nhiên; nước đầu đi theo vị trí và lật ngửa sau khi di chuyển',
-            'Sĩ mở đi chéo tự do khắp bàn cờ, Tượng mở qua sông tấn công',
-            'AI thông tin ẩn đánh giá xác suất và rủi ro, tuyệt đối không biết trước quân úp',
-          ]}
-          reducedMotion={settings.reducedMotion}
-          onSelect={() => openSetup('banqi')}
-        />
-      </main>
+        <main className={styles.grid}>
+          <ModeCard
+            mode="xiangqi"
+            title="Cờ Tướng"
+            tag="Truyền thống"
+            subtitle="Chuẩn luật thi đấu quốc tế & Á Châu"
+            highlights={[
+              'Đầy đủ 32 quân, kiểm tra chặt chẽ chiếu tướng, lộ mặt Tướng và hết nước đi',
+              'Xử lý lặp nước 3 lần (chiếu dai, đuổi dai), cầu hòa và luật 60 nước',
+              'Tích hợp AI Pikafish NNUE WebAssembly cùng 5 cấp độ chiến thuật',
+            ]}
+            reducedMotion={settings.reducedMotion}
+            onSelect={() => openSetup('xiangqi')}
+          />
 
-      <footer className={styles.footer}>
-        <span>Đồng hồ mặc định: {activeTimeLabel}</span>
-        <span>·</span>
-        <span>Hoạt động trực tiếp trên trình duyệt với WebAssembly &amp; Web Workers</span>
-      </footer>
+          <ModeCard
+            mode="banqi"
+            title="Cờ Úp"
+            tag="Thông tin ẩn"
+            subtitle="Biến thể Cờ Úp Việt Nam · Sĩ Tượng qua sông"
+            highlights={[
+              '30 quân úp ngẫu nhiên; nước đầu đi theo vị trí và lật ngửa sau khi di chuyển',
+              'Sĩ mở đi chéo tự do khắp bàn cờ, Tượng mở qua sông tấn công',
+              'AI thông tin ẩn đánh giá xác suất và rủi ro, tuyệt đối không biết trước quân úp',
+            ]}
+            reducedMotion={settings.reducedMotion}
+            onSelect={() => openSetup('banqi')}
+          />
+        </main>
+
+        <footer className={styles.footer}>
+          <span className={styles.footerPill}>
+            <IconClock size={14} />
+            <span>Mặc định: {activeTimeLabel}</span>
+          </span>
+          <span className={styles.footerDot} aria-hidden="true">•</span>
+          <span>Chơi trực tiếp trên trình duyệt · WebAssembly &amp; Web Workers</span>
+        </footer>
+      </div>
     </div>
   );
 }

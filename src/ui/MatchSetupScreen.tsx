@@ -3,6 +3,8 @@ import { DIFFICULTY_LEVELS, DIFFICULTY_ORDER, type DifficultyId } from '../confi
 import { TIME_CONTROLS, TIME_CONTROL_ORDER, type TimeControlId } from '../config/timeControls';
 import type { Color } from '../rules/types';
 import { useGameStore } from '../state/gameStore';
+import btn from './GameButton.module.css';
+import { IconArrowLeft, IconPlay } from './Icons';
 import styles from './MatchSetupScreen.module.css';
 
 export function MatchSetupScreen() {
@@ -18,6 +20,7 @@ export function MatchSetupScreen() {
   const [reducedMotion, setReducedMotion] = useState<boolean>(settings.reducedMotion);
 
   const modeLabel = pendingMode === 'xiangqi' ? 'Cờ Tướng' : 'Cờ Úp';
+  const activeDifficulty = DIFFICULTY_LEVELS[difficulty];
 
   return (
     <div className={styles.screen} data-testid="match-setup-screen">
@@ -25,33 +28,41 @@ export function MatchSetupScreen() {
         <header className={styles.header}>
           <button
             type="button"
-            className={styles.backBtn}
+            className={`${btn.btn} ${btn.sm} ${btn.secondary}`}
             onClick={backToMenuFromSetup}
             data-testid="setup-back-btn"
           >
-            ← Quay lại
+            <IconArrowLeft size={15} />
+            <span>Quay lại</span>
           </button>
-          <span className={styles.modePill}>{modeLabel}</span>
+          <span
+            className={`${styles.modePill} ${
+              pendingMode === 'xiangqi' ? styles.pillGold : styles.pillJade
+            }`}
+          >
+            Chế độ: {modeLabel}
+          </span>
         </header>
 
         <div className={styles.titleBlock}>
           <h1 className={styles.title}>Thiết lập trận đấu {modeLabel}</h1>
           <p className={styles.subtitle}>
-            Tùy chỉnh phe cầm quân, trình độ AI và giới hạn thời gian trước khi khai cuộc.
+            Tùy chỉnh màu quân, cấp độ AI và đồng hồ thi đấu trước khi khai cuộc.
           </p>
         </div>
 
-        <div className={styles.section}>
-          <span className={styles.sectionLabel}>Chọn phe của bạn</span>
+        <section className={styles.section}>
+          <span className={styles.sectionLabel}>Chọn phe cầm quân</span>
           <div className={styles.sideGrid}>
             <button
               type="button"
               className={`${styles.sideOption} ${playerColor === 'w' ? styles.sideActiveRed : ''}`}
               onClick={() => setPlayerColor('w')}
+              aria-pressed={playerColor === 'w'}
               data-testid="setup-color-w"
             >
               <span className={styles.pieceSampleRed}>帥</span>
-              <div>
+              <div className={styles.sideMeta}>
                 <strong>Quân Đỏ</strong>
                 <small>Đi trước nước đầu tiên</small>
               </div>
@@ -61,75 +72,102 @@ export function MatchSetupScreen() {
               type="button"
               className={`${styles.sideOption} ${playerColor === 'b' ? styles.sideActiveBlack : ''}`}
               onClick={() => setPlayerColor('b')}
+              aria-pressed={playerColor === 'b'}
               data-testid="setup-color-b"
             >
               <span className={styles.pieceSampleBlack}>將</span>
-              <div>
+              <div className={styles.sideMeta}>
                 <strong>Quân Đen</strong>
                 <small>Đi sau, AI khai cuộc</small>
               </div>
             </button>
           </div>
-        </div>
+        </section>
 
-        <div className={styles.rowGrid}>
-          <label className={styles.field}>
-            <span>Độ khó AI</span>
-            <select
-              value={difficulty}
-              onChange={(e) => setDifficulty(e.target.value as DifficultyId)}
-              data-testid="setup-difficulty-select"
-            >
-              {DIFFICULTY_ORDER.map((id) => (
-                <option key={id} value={id}>
-                  {DIFFICULTY_LEVELS[id].label} — {DIFFICULTY_LEVELS[id].subtitle}
-                </option>
-              ))}
-            </select>
-          </label>
+        <section className={styles.section}>
+          <div className={styles.labelRow}>
+            <span className={styles.sectionLabel}>Trình độ AI</span>
+            <span className={styles.diffHint} data-testid="setup-difficulty-detail">
+              {activeDifficulty.subtitle}
+            </span>
+          </div>
+          <div className={styles.pillGroup} role="radiogroup" aria-label="Trình độ AI">
+            {DIFFICULTY_ORDER.map((id) => {
+              const active = difficulty === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  className={`${styles.choicePill} ${active ? styles.choicePillActive : ''}`}
+                  onClick={() => setDifficulty(id)}
+                  data-testid={`setup-difficulty-${id}`}
+                >
+                  {DIFFICULTY_LEVELS[id].label}
+                </button>
+              );
+            })}
+          </div>
+        </section>
 
-          <label className={styles.field}>
-            <span>Thời gian thi đấu</span>
-            <select
-              value={timeControlId}
-              onChange={(e) => setTimeControlId(e.target.value as TimeControlId)}
-              data-testid="setup-time-select"
-            >
-              {TIME_CONTROL_ORDER.map((id) => (
-                <option key={id} value={id}>
-                  {TIME_CONTROLS[id].label}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
+        <section className={styles.section}>
+          <span className={styles.sectionLabel}>Thời gian thi đấu</span>
+          <div className={styles.timeGrid} role="radiogroup" aria-label="Thời gian thi đấu">
+            {TIME_CONTROL_ORDER.map((id) => {
+              const active = timeControlId === id;
+              const tc = TIME_CONTROLS[id];
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  className={`${styles.timeCard} ${active ? styles.timeCardActive : ''}`}
+                  onClick={() => setTimeControlId(id)}
+                  data-testid={`setup-time-${id}`}
+                >
+                  <strong>{tc.label}</strong>
+                </button>
+              );
+            })}
+          </div>
+        </section>
 
-        <div className={styles.toggles}>
+        <section className={styles.toggles}>
           <label className={styles.toggleRow}>
-            <input
-              type="checkbox"
-              checked={soundEnabled}
-              onChange={(e) => setSoundEnabled(e.target.checked)}
-              data-testid="setup-sound-checkbox"
-            />
-            <span>Âm thanh gõ quân gỗ &amp; cảnh báo hết giờ</span>
+            <span className={styles.toggleLabel}>Âm thanh gõ quân gỗ &amp; cảnh báo giờ</span>
+            <span className={styles.switchWrap}>
+              <input
+                type="checkbox"
+                className={styles.switchInput}
+                checked={soundEnabled}
+                onChange={(e) => setSoundEnabled(e.target.checked)}
+                data-testid="setup-sound-checkbox"
+              />
+              <span className={styles.switchTrack} aria-hidden="true" />
+            </span>
           </label>
 
           <label className={styles.toggleRow}>
-            <input
-              type="checkbox"
-              checked={reducedMotion}
-              onChange={(e) => setReducedMotion(e.target.checked)}
-              data-testid="setup-reduced-motion-checkbox"
-            />
-            <span>Giảm hiệu ứng chuyển động (Reduced Motion)</span>
+            <span className={styles.toggleLabel}>Giảm hiệu ứng chuyển động (Reduced Motion)</span>
+            <span className={styles.switchWrap}>
+              <input
+                type="checkbox"
+                className={styles.switchInput}
+                checked={reducedMotion}
+                onChange={(e) => setReducedMotion(e.target.checked)}
+                data-testid="setup-reduced-motion-checkbox"
+              />
+              <span className={styles.switchTrack} aria-hidden="true" />
+            </span>
           </label>
-        </div>
+        </section>
 
         <div className={styles.actions}>
           <button
             type="button"
-            className={styles.startBtn}
+            className={`${btn.btn} ${btn.lg} ${btn.gold} ${styles.startBtn}`}
             onClick={() =>
               startMatch({
                 mode: pendingMode,
@@ -142,7 +180,8 @@ export function MatchSetupScreen() {
             }
             data-testid="start-match-btn"
           >
-            Bắt đầu ván đấu
+            <IconPlay size={17} />
+            <span>Bắt đầu ván đấu</span>
           </button>
         </div>
       </div>
