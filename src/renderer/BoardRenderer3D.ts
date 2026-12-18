@@ -1,0 +1,827 @@
+import * as THREE from 'three';
+import type { CameraAngleMode, GraphicsQuality } from '../persistence/settingsStore';
+import type { Color, Move, PieceType, Square } from '../rules/types';
+import { AnimationController, easeInOutCubic, easeOutCubic } from './AnimationController';
+import {
+  buildPieceMesh,
+  createPieceVisualAssets,
+  PIECE_HEIGHT,
+  PIECE_RADIUS,
+  type PieceMeshHandle,
+  type PieceVisualAssets,
+} from './pieceMesh';
+import { createBoardSurfaceTexture, createWoodGrainTexture } from './textures';
+
+export interface RenderPieceItem {
+  id: string;
+  color: Color;
+  displayType: PieceType | null;
+  revealed: boolean;
+  square: Square;
+}
+
+export interface MoveAnimationPayload {
+  pieceId: string;
+  from: Square;
+  to: Square;
+  capturedId?: string | null;
+  flipReveal?: {
+    color: Color;
+    revealedType: PieceType;
+  } | null;
+}
+
+export interface BoardInteractionCallbacks {
+  onSquareSelect?: (square: Square) => void;
+  onMoveAttempt?: (move: Move) => void;
+}
+
+const BOARD_SURFACE_W = 9.6;
+const BOARD_SURFACE_D = 10.6;
+const BOARD_THICKNESS = 0.48;
+const BASE_PIECE_Y = PIECE_HEIGHT / 2 + 0.004;
+
+export class BoardRenderer3D {
+  private readonly container: HTMLElement;
+  private readonly scene: THREE.Scene;
+  private readonly camera: THREE.PerspectiveCamera;
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly boardGroup = new THREE.Group();
+  private readonly markersGroup = new THREE.Group();
+  private readonly piecesGroup = new THREE.Group();
+  private readonly effectsGroup = new THREE.Group();
+
+  private readonly pieceAssets: PieceVisualAssets;
+  private readonly boardSurfaceTex: THREE.CanvasTexture;
+  private readonly walnutFrameTex: THREE.CanvasTexture;
+  private readonly disposableGeometries: THREE.BufferGeometry[] = [];
+  private readonly disposableMaterials: THREE.Material[] = [];
+
+  private readonly dirLight: THREE.DirectionalLight;
+  private readonly anim = new AnimationController();
+  private readonly raycaster = new THREE.Raycaster();
+  private readonly boardPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+
+  private pieceMap = new Map<string, PieceMeshHandle>();
+  private pieceSquareMap = new Map<string, Square>();
+  private perspective: Color = 'w';
+  private cameraAngle: CameraAngleMode = 'classic-3d';
+  private quality: GraphicsQuality = 'high';
+  private interactionLocked = false;
+  private callbacks: BoardInteractionCallbacks = {};
+
+  private selectedSquare: Square | null = null;
+  private legalTargets: Move[] = [];
+  private captureSet = new Set<string>();
+  private hoveredPieceId: string | null = null;
+  private draggingPieceId: string | null = null;
+  private dragStartClient: { x: number; y: number } | null = null;
+  private isDraggingActive = false;
+
+  private checkMarkerMesh: THREE.Mesh | null = null;
+  private selectionRingMesh: THREE.Mesh | null = null;
+  private hintGroup = new THREE.Group();
+  private lastMoveGroup = new THREE.Group();
+  private boardPlaneMesh!: THREE.Mesh;
+
+  private resizeObserver: ResizeObserver;
+  private rafId: number | null = null;
+  private lastFrameTime = 0;
+  private needsRender = true;
+  private destroyed = false;
+
+  constructor(container: HTMLElement, callbacks: BoardInteractionCallbacks = {}) {
+    this.container = container;
+    this.callbacks = callbacks;
+
+    this.scene = new THREE.Scene();
+    this.scene.background = null;
+
+    const width = Math.max(1, container.clientWidth);
+    const height = Math.max(1, container.clientHeight);
+
+    this.camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 100);
+    this.updateCameraTransform();
+
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      alpha: true,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.06;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.setSize(width, height);
+    this.applyQualitySettings();
+
+    container.appendChild(this.renderer.domElement);
+    this.renderer.domElement.style.display = 'block';
+    this.renderer.domElement.style.width = '100%';
+    this.renderer.domElement.style.height = '100%';
+    this.renderer.domElement.style.touchAction = 'none';
+
+    // Studio three-point lighting for warm wooden clarity
+    const hemi = new THREE.HemisphereLight(0xfff4e0, 0x261d17, 0.95);
+    this.scene.add(hemi);
+
+    this.dirLight = new THREE.DirectionalLight(0xfff3dd, 1.55);
+    this.dirLight.position.set(5.5, 13.5, 6.5);
+    this.dirLight.castShadow = true;
+    this.dirLight.shadow.mapSize.set(2048, 2048);
+    this.dirLight.shadow.camera.near = 2;
+    this.dirLight.shadow.camera.far = 30;
+    const d = 6.5;
+    this.dirLight.shadow.camera.left = -d;
+    this.dirLight.shadow.camera.right = d;
+    this.dirLight.shadow.camera.top = d;
+    this.dirLight.shadow.camera.bottom = -d;
+    this.dirLight.shadow.bias = -0.0005;
+    this.scene.add(this.dirLight);
+
+    const fillLight = new THREE.DirectionalLight(0xcbe0f5, 0.45);
+    fillLight.position.set(-7, 8, -6);
+    this.scene.add(fillLight);
+
+    this.boardSurfaceTex = createBoardSurfaceTexture();
+    this.walnutFrameTex = createWoodGrainTexture('#3c2214', '#1d0f08', 512);
+    this.pieceAssets = createPieceVisualAssets();
+
+    this.buildBoardPlinth();
+
+    this.scene.add(this.boardGroup);
+    this.scene.add(this.lastMoveGroup);
+    this.scene.add(this.markersGroup);
+    this.scene.add(this.hintGroup);
+    this.scene.add(this.piecesGroup);
+    this.scene.add(this.effectsGroup);
+
+    this.bindEvents();
+    this.resizeObserver = new ResizeObserver(() => this.handleResize());
+    this.resizeObserver.observe(container);
+
+    this.lastFrameTime = performance.now();
+    this.startLoop();
+  }
+
+  private buildBoardPlinth(): void {
+    // Dark walnut outer beveled frame
+    const frameGeo = new THREE.BoxGeometry(
+      BOARD_SURFACE_W + 0.72,
+      BOARD_THICKNESS,
+      BOARD_SURFACE_D + 0.72,
+    );
+    const frameMat = new THREE.MeshStandardMaterial({
+      map: this.walnutFrameTex,
+      roughness: 0.55,
+      metalness: 0.08,
+    });
+    const frameMesh = new THREE.Mesh(frameGeo, frameMat);
+    frameMesh.position.y = -BOARD_THICKNESS / 2 - 0.01;
+    frameMesh.receiveShadow = true;
+    frameMesh.castShadow = true;
+    this.boardGroup.add(frameMesh);
+    this.disposableGeometries.push(frameGeo);
+    this.disposableMaterials.push(frameMat);
+
+    // Brushed brass trim inlay around board edge
+    const trimGeo = new THREE.BoxGeometry(
+      BOARD_SURFACE_W + 0.14,
+      0.035,
+      BOARD_SURFACE_D + 0.14,
+    );
+    const trimMat = new THREE.MeshStandardMaterial({
+      color: 0xc49c48,
+      roughness: 0.35,
+      metalness: 0.72,
+    });
+    const trimMesh = new THREE.Mesh(trimGeo, trimMat);
+    trimMesh.position.y = -0.012;
+    trimMesh.receiveShadow = true;
+    this.boardGroup.add(trimMesh);
+    this.disposableGeometries.push(trimGeo);
+    this.disposableMaterials.push(trimMat);
+
+    // Main rosewood playing surface
+    const surfaceGeo = new THREE.PlaneGeometry(BOARD_SURFACE_W, BOARD_SURFACE_D);
+    const surfaceMat = new THREE.MeshStandardMaterial({
+      map: this.boardSurfaceTex,
+      roughness: 0.52,
+      metalness: 0.03,
+    });
+    this.boardPlaneMesh = new THREE.Mesh(surfaceGeo, surfaceMat);
+    this.boardPlaneMesh.rotation.x = -Math.PI / 2;
+    this.boardPlaneMesh.position.y = 0.002;
+    this.boardPlaneMesh.receiveShadow = true;
+    this.boardGroup.add(this.boardPlaneMesh);
+    this.disposableGeometries.push(surfaceGeo);
+    this.disposableMaterials.push(surfaceMat);
+  }
+
+  private squareToWorld(sq: Square): THREE.Vector3 {
+    const sign = this.perspective === 'w' ? 1 : -1;
+    const x = (sq.file - 4) * sign;
+    const z = (4.5 - sq.rank) * sign;
+    return new THREE.Vector3(x, BASE_PIECE_Y, z);
+  }
+
+  private worldToSquare(point: THREE.Vector3): Square | null {
+    const sign = this.perspective === 'w' ? 1 : -1;
+    const file = Math.round(point.x * sign + 4);
+    const rank = Math.round(4.5 - point.z * sign);
+    if (file < 0 || file > 8 || rank < 0 || rank > 9) return null;
+    const center = this.squareToWorld({ file, rank });
+    const dist = Math.hypot(point.x - center.x, point.z - center.z);
+    return dist <= 0.52 ? { file, rank } : null;
+  }
+
+  private updateCameraTransform(): void {
+    const aspect = Math.max(0.5, this.camera.aspect);
+    const narrowScale = aspect < 1 ? 1 / Math.max(0.66, aspect) : 1;
+
+    if (this.cameraAngle === 'top-down') {
+      this.camera.position.set(0, 17.5 * narrowScale, 1.35);
+      this.camera.lookAt(0, 0, 0.05);
+    } else {
+      this.camera.position.set(0, 12.8 * narrowScale, 9.6 * narrowScale);
+      this.camera.lookAt(0, -0.25, 0.35);
+    }
+    this.needsRender = true;
+  }
+
+  setPerspective(color: Color): void {
+    if (this.perspective === color) return;
+    this.perspective = color;
+    this.boardPlaneMesh.rotation.z = color === 'w' ? 0 : Math.PI;
+
+    for (const [id, handle] of this.pieceMap.entries()) {
+      const sq = this.pieceSquareMap.get(id);
+      if (sq) {
+        const pos = this.squareToWorld(sq);
+        handle.group.position.set(pos.x, BASE_PIECE_Y, pos.z);
+      }
+    }
+    this.rebuildSelectionAndMarkers();
+    this.needsRender = true;
+  }
+
+  setCameraAngle(mode: CameraAngleMode): void {
+    if (this.cameraAngle === mode) return;
+    this.cameraAngle = mode;
+    this.updateCameraTransform();
+  }
+
+  setQuality(quality: GraphicsQuality): void {
+    if (this.quality === quality) return;
+    this.quality = quality;
+    this.applyQualitySettings();
+    this.needsRender = true;
+  }
+
+  private applyQualitySettings(): void {
+    const maxDpr = this.quality === 'high' ? 2 : this.quality === 'medium' ? 1.5 : 1;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
+
+    const shadowRes = this.quality === 'high' ? 2048 : this.quality === 'medium' ? 1024 : 512;
+    if (this.dirLight.shadow.mapSize.x !== shadowRes) {
+      this.dirLight.shadow.mapSize.set(shadowRes, shadowRes);
+      this.dirLight.shadow.map?.dispose();
+      this.dirLight.shadow.map = null;
+    }
+  }
+
+  setReducedMotion(reduced: boolean): void {
+    this.anim.setReducedMotion(reduced);
+  }
+
+  setInteractionLocked(locked: boolean): void {
+    this.interactionLocked = locked;
+    if (locked && this.isDraggingActive) {
+      this.cancelDrag();
+    }
+  }
+
+  syncBoard(pieces: RenderPieceItem[], animateEntrance = false): void {
+    this.anim.clearAll();
+    for (const handle of this.pieceMap.values()) {
+      this.piecesGroup.remove(handle.group);
+    }
+    this.pieceMap.clear();
+    this.pieceSquareMap.clear();
+
+    pieces.forEach((item, idx) => {
+      const handle = buildPieceMesh(
+        this.pieceAssets,
+        item.id,
+        item.color,
+        item.displayType,
+        item.revealed,
+      );
+      const pos = this.squareToWorld(item.square);
+      handle.group.position.copy(pos);
+      this.piecesGroup.add(handle.group);
+      this.pieceMap.set(item.id, handle);
+      this.pieceSquareMap.set(item.id, { ...item.square });
+
+      if (animateEntrance && !this.anim.isReducedMotion()) {
+        handle.group.position.y = BASE_PIECE_Y + 0.45;
+        handle.group.scale.setScalar(0.82);
+        const delay = idx * 8;
+        this.anim.add(`spawn-${item.id}`, 220 + delay, (p) => {
+          const localP = Math.max(0, (p * (220 + delay) - delay) / 220);
+          const e = easeOutCubic(Math.min(1, localP));
+          handle.group.position.y = BASE_PIECE_Y + 0.45 * (1 - e);
+          handle.group.scale.setScalar(0.82 + 0.18 * e);
+        });
+      }
+    });
+
+    this.needsRender = true;
+  }
+
+  animateMove(payload: MoveAnimationPayload): void {
+    const moving = this.pieceMap.get(payload.pieceId);
+    if (!moving) return;
+
+    const startVec = moving.group.position.clone();
+    const targetVec = this.squareToWorld(payload.to);
+    this.pieceSquareMap.set(payload.pieceId, { ...payload.to });
+
+    if (payload.flipReveal && !moving.revealed) {
+      const matKey = `${payload.flipReveal.color}-${payload.flipReveal.revealedType}`;
+      const faceMat = this.pieceAssets.faceMaterials[matKey];
+      if (faceMat) {
+        moving.topCap.material = faceMat;
+      }
+      moving.revealed = true;
+      moving.displayType = payload.flipReveal.revealedType;
+    }
+
+    if (payload.capturedId) {
+      const capHandle = this.pieceMap.get(payload.capturedId);
+      if (capHandle) {
+        this.pieceMap.delete(payload.capturedId);
+        this.pieceSquareMap.delete(payload.capturedId);
+        this.anim.add(
+          `cap-${payload.capturedId}`,
+          220,
+          (p) => {
+            const e = easeOutCubic(p);
+            const s = Math.max(0.01, 1 - 0.85 * e);
+            capHandle.group.scale.setScalar(s);
+            capHandle.group.position.y = BASE_PIECE_Y + 0.18 * e;
+          },
+          () => {
+            this.piecesGroup.remove(capHandle.group);
+          },
+        );
+      }
+    }
+
+    const isFlip = Boolean(payload.flipReveal);
+    const startRotZ = moving.group.rotation.z;
+    const targetRotZ = 0;
+    const duration = isFlip ? 360 : 270;
+    const peakLift = isFlip ? 0.72 : 0.44;
+
+    this.anim.add(
+      `move-${payload.pieceId}`,
+      duration,
+      (p) => {
+        const e = easeInOutCubic(p);
+        const x = THREE.MathUtils.lerp(startVec.x, targetVec.x, e);
+        const z = THREE.MathUtils.lerp(startVec.z, targetVec.z, e);
+        const arcY = BASE_PIECE_Y + Math.sin(p * Math.PI) * peakLift;
+        moving.group.position.set(x, arcY, z);
+
+        if (isFlip) {
+          moving.group.rotation.z = THREE.MathUtils.lerp(startRotZ, targetRotZ, e);
+        }
+      },
+      () => {
+        moving.group.position.copy(targetVec);
+        moving.group.rotation.z = 0;
+        AnimationController.createRingRipple(
+          this.effectsGroup,
+          targetVec.x,
+          targetVec.z,
+          payload.capturedId ? 0xd9483b : 0xd8b163,
+          this.anim,
+          `ripple-${payload.pieceId}`,
+        );
+        this.needsRender = true;
+      },
+    );
+
+    this.needsRender = true;
+  }
+
+  setSelection(
+    square: Square | null,
+    legalMoves: Move[],
+    isCaptureSquare: (sq: Square) => boolean,
+  ): void {
+    this.selectedSquare = square ? { ...square } : null;
+    this.legalTargets = legalMoves.map((m) => ({ from: { ...m.from }, to: { ...m.to } }));
+    this.captureSet.clear();
+    for (const m of legalMoves) {
+      if (isCaptureSquare(m.to)) {
+        this.captureSet.add(`${m.to.file},${m.to.rank}`);
+      }
+    }
+    this.rebuildSelectionAndMarkers();
+    this.needsRender = true;
+  }
+
+  private rebuildSelectionAndMarkers(): void {
+    this.clearGroup(this.markersGroup);
+    if (this.selectionRingMesh) {
+      this.markersGroup.remove(this.selectionRingMesh);
+      this.selectionRingMesh = null;
+    }
+
+    // Reset resting elevation on pieces not currently animating/dragging
+    for (const [id, handle] of this.pieceMap.entries()) {
+      const sq = this.pieceSquareMap.get(id);
+      if (!sq || id === this.draggingPieceId) continue;
+      const isSelected =
+        this.selectedSquare &&
+        sq.file === this.selectedSquare.file &&
+        sq.rank === this.selectedSquare.rank;
+      const isHovered = id === this.hoveredPieceId;
+      if (!this.anim.hasActive()) {
+        handle.group.position.y = BASE_PIECE_Y + (isSelected ? 0.13 : isHovered ? 0.04 : 0);
+      }
+    }
+
+    if (this.selectedSquare) {
+      const center = this.squareToWorld(this.selectedSquare);
+      const geo = new THREE.RingGeometry(0.41, 0.49, 40);
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xe9be62,
+        transparent: true,
+        opacity: 0.92,
+        side: THREE.DoubleSide,
+      });
+      const ring = new THREE.Mesh(geo, mat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(center.x, 0.012, center.z);
+      this.markersGroup.add(ring);
+      this.selectionRingMesh = ring;
+    }
+
+    for (const move of this.legalTargets) {
+      const pos = this.squareToWorld(move.to);
+      const isCap = this.captureSet.has(`${move.to.file},${move.to.rank}`);
+      if (isCap) {
+        const geo = new THREE.RingGeometry(0.36, 0.47, 36);
+        const mat = new THREE.MeshBasicMaterial({
+          color: 0xd94538,
+          transparent: true,
+          opacity: 0.85,
+          side: THREE.DoubleSide,
+        });
+        const ring = new THREE.Mesh(geo, mat);
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.set(pos.x, 0.016, pos.z);
+        this.markersGroup.add(ring);
+      } else {
+        const geo = new THREE.CircleGeometry(0.145, 24);
+        const mat = new THREE.MeshBasicMaterial({
+          color: 0xecc46a,
+          transparent: true,
+          opacity: 0.78,
+        });
+        const dot = new THREE.Mesh(geo, mat);
+        dot.rotation.x = -Math.PI / 2;
+        dot.position.set(pos.x, 0.014, pos.z);
+        this.markersGroup.add(dot);
+      }
+    }
+  }
+
+  setLastMove(move: Move | null): void {
+    this.clearGroup(this.lastMoveGroup);
+    if (!move) {
+      this.needsRender = true;
+      return;
+    }
+    for (const sq of [move.from, move.to]) {
+      const pos = this.squareToWorld(sq);
+      const geo = new THREE.RingGeometry(0.43, 0.475, 4);
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xd6a64c,
+        transparent: true,
+        opacity: 0.58,
+        side: THREE.DoubleSide,
+      });
+      const frame = new THREE.Mesh(geo, mat);
+      frame.rotation.x = -Math.PI / 2;
+      frame.rotation.z = Math.PI / 4;
+      frame.position.set(pos.x, 0.008, pos.z);
+      this.lastMoveGroup.add(frame);
+    }
+    this.needsRender = true;
+  }
+
+  setCheckSquare(square: Square | null): void {
+    if (this.checkMarkerMesh) {
+      this.effectsGroup.remove(this.checkMarkerMesh);
+      this.checkMarkerMesh.geometry.dispose();
+      (this.checkMarkerMesh.material as THREE.Material).dispose();
+      this.checkMarkerMesh = null;
+    }
+
+    if (square) {
+      const pos = this.squareToWorld(square);
+      const geo = new THREE.RingGeometry(0.45, 0.55, 40);
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xe3392e,
+        transparent: true,
+        opacity: 0.9,
+        side: THREE.DoubleSide,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.set(pos.x, 0.018, pos.z);
+      this.effectsGroup.add(mesh);
+      this.checkMarkerMesh = mesh;
+    }
+    this.needsRender = true;
+  }
+
+  setHintMove(move: Move | null): void {
+    this.clearGroup(this.hintGroup);
+    if (!move) {
+      this.needsRender = true;
+      return;
+    }
+
+    const p1 = this.squareToWorld(move.from);
+    const p2 = this.squareToWorld(move.to);
+
+    for (const p of [p1, p2]) {
+      const geo = new THREE.RingGeometry(0.39, 0.48, 36);
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0x3ec9a7,
+        transparent: true,
+        opacity: 0.9,
+        side: THREE.DoubleSide,
+      });
+      const ring = new THREE.Mesh(geo, mat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(p.x, 0.02, p.z);
+      this.hintGroup.add(ring);
+    }
+
+    const mid = p1.clone().add(p2).multiplyScalar(0.5);
+    mid.y += 0.85;
+    const curve = new THREE.QuadraticBezierCurve3(
+      new THREE.Vector3(p1.x, 0.28, p1.z),
+      mid,
+      new THREE.Vector3(p2.x, 0.28, p2.z),
+    );
+    const tubeGeo = new THREE.TubeGeometry(curve, 24, 0.035, 8, false);
+    const tubeMat = new THREE.MeshBasicMaterial({
+      color: 0x3ec9a7,
+      transparent: true,
+      opacity: 0.82,
+    });
+    this.hintGroup.add(new THREE.Mesh(tubeGeo, tubeMat));
+    this.needsRender = true;
+  }
+
+  private clearGroup(group: THREE.Group): void {
+    while (group.children.length > 0) {
+      const child = group.children[0]!;
+      group.remove(child);
+      if (child instanceof THREE.Mesh) {
+        child.geometry.dispose();
+        if (Array.isArray(child.material)) {
+          child.material.forEach((m) => m.dispose());
+        } else {
+          child.material.dispose();
+        }
+      }
+    }
+  }
+
+  private getBoardRaycastPoint(clientX: number, clientY: number): THREE.Vector3 | null {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return null;
+    const ndc = new THREE.Vector2(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    this.raycaster.setFromCamera(ndc, this.camera);
+    const out = new THREE.Vector3();
+    return this.raycaster.ray.intersectPlane(this.boardPlane, out) ? out : null;
+  }
+
+  private findPieceAtSquare(sq: Square): string | null {
+    for (const [id, pieceSq] of this.pieceSquareMap.entries()) {
+      if (pieceSq.file === sq.file && pieceSq.rank === sq.rank) {
+        return id;
+      }
+    }
+    return null;
+  }
+
+  private bindEvents(): void {
+    const dom = this.renderer.domElement;
+    dom.addEventListener('pointerdown', this.onPointerDown);
+    window.addEventListener('pointermove', this.onPointerMove);
+    window.addEventListener('pointerup', this.onPointerUp);
+  }
+
+  private onPointerDown = (e: PointerEvent): void => {
+    if (this.interactionLocked || e.button !== 0) return;
+    const pt = this.getBoardRaycastPoint(e.clientX, e.clientY);
+    if (!pt) return;
+    const sq = this.worldToSquare(pt);
+    if (!sq) return;
+
+    // Clicking a legal destination commits the move directly
+    if (
+      this.selectedSquare &&
+      this.legalTargets.some((m) => m.to.file === sq.file && m.to.rank === sq.rank)
+    ) {
+      this.callbacks.onMoveAttempt?.({ from: this.selectedSquare, to: sq });
+      return;
+    }
+
+    const pieceId = this.findPieceAtSquare(sq);
+    this.callbacks.onSquareSelect?.(sq);
+    if (pieceId) {
+      this.draggingPieceId = pieceId;
+      this.dragStartClient = { x: e.clientX, y: e.clientY };
+      this.isDraggingActive = false;
+    }
+  };
+
+  private onPointerMove = (e: PointerEvent): void => {
+    if (this.interactionLocked) return;
+    const pt = this.getBoardRaycastPoint(e.clientX, e.clientY);
+
+    if (this.draggingPieceId && this.dragStartClient && pt) {
+      const distPx = Math.hypot(
+        e.clientX - this.dragStartClient.x,
+        e.clientY - this.dragStartClient.y,
+      );
+      if (distPx > 7) {
+        this.isDraggingActive = true;
+      }
+      if (this.isDraggingActive) {
+        const handle = this.pieceMap.get(this.draggingPieceId);
+        if (handle) {
+          handle.group.position.set(
+            THREE.MathUtils.clamp(pt.x, -4.4, 4.4),
+            BASE_PIECE_Y + 0.24,
+            THREE.MathUtils.clamp(pt.z, -4.9, 4.9),
+          );
+          this.needsRender = true;
+        }
+        return;
+      }
+    }
+
+    if (!pt) {
+      if (this.hoveredPieceId) {
+        this.hoveredPieceId = null;
+        this.rebuildSelectionAndMarkers();
+      }
+      return;
+    }
+
+    const sq = this.worldToSquare(pt);
+    const nextHover = sq ? this.findPieceAtSquare(sq) : null;
+    if (nextHover !== this.hoveredPieceId) {
+      this.hoveredPieceId = nextHover;
+      this.renderer.domElement.style.cursor = nextHover ? 'pointer' : 'default';
+      this.rebuildSelectionAndMarkers();
+    }
+  };
+
+  private onPointerUp = (e: PointerEvent): void => {
+    if (!this.draggingPieceId) return;
+    const draggedId = this.draggingPieceId;
+    const wasDragging = this.isDraggingActive;
+    this.draggingPieceId = null;
+    this.dragStartClient = null;
+    this.isDraggingActive = false;
+
+    if (!wasDragging) return;
+
+    const pt = this.getBoardRaycastPoint(e.clientX, e.clientY);
+    const dropSq = pt ? this.worldToSquare(pt) : null;
+
+    if (
+      dropSq &&
+      this.selectedSquare &&
+      this.legalTargets.some((m) => m.to.file === dropSq.file && m.to.rank === dropSq.rank)
+    ) {
+      this.callbacks.onMoveAttempt?.({ from: this.selectedSquare, to: dropSq });
+      return;
+    }
+
+    // Snap piece back to its square if dropped off-target
+    const handle = this.pieceMap.get(draggedId);
+    const origSq = this.pieceSquareMap.get(draggedId);
+    if (handle && origSq) {
+      const pos = this.squareToWorld(origSq);
+      handle.group.position.copy(pos);
+      this.rebuildSelectionAndMarkers();
+      this.needsRender = true;
+    }
+  };
+
+  private cancelDrag(): void {
+    if (!this.draggingPieceId) return;
+    const handle = this.pieceMap.get(this.draggingPieceId);
+    const origSq = this.pieceSquareMap.get(this.draggingPieceId);
+    if (handle && origSq) {
+      handle.group.position.copy(this.squareToWorld(origSq));
+    }
+    this.draggingPieceId = null;
+    this.dragStartClient = null;
+    this.isDraggingActive = false;
+    this.needsRender = true;
+  }
+
+  private handleResize(): void {
+    if (this.destroyed) return;
+    const width = Math.max(1, this.container.clientWidth);
+    const height = Math.max(1, this.container.clientHeight);
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+    this.updateCameraTransform();
+    this.renderer.setSize(width, height);
+    this.needsRender = true;
+  }
+
+  private startLoop(): void {
+    const tick = (now: number) => {
+      if (this.destroyed) return;
+      const dt = Math.min(50, Math.max(0, now - this.lastFrameTime));
+      this.lastFrameTime = now;
+
+      const animActive = this.anim.update(dt);
+      if (this.checkMarkerMesh && !this.anim.isReducedMotion()) {
+        const pulse = 0.65 + 0.35 * Math.sin(now * 0.008);
+        (this.checkMarkerMesh.material as THREE.MeshBasicMaterial).opacity = pulse;
+        this.needsRender = true;
+      }
+
+      if (animActive || this.needsRender) {
+        this.renderer.render(this.scene, this.camera);
+        this.needsRender = false;
+      }
+
+      this.rafId = requestAnimationFrame(tick);
+    };
+
+    this.rafId = requestAnimationFrame(tick);
+  }
+
+  /** Helper for automated E2E verification of board coordinates */
+  getSquareClientPosition(sq: Square): { x: number; y: number } {
+    const world = this.squareToWorld(sq);
+    world.y = PIECE_RADIUS * 0.3;
+    const projected = world.project(this.camera);
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    return {
+      x: rect.left + ((projected.x + 1) * 0.5) * rect.width,
+      y: rect.top + ((-projected.y + 1) * 0.5) * rect.height,
+    };
+  }
+
+  destroy(): void {
+    this.destroyed = true;
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    this.resizeObserver.disconnect();
+    this.renderer.domElement.removeEventListener('pointerdown', this.onPointerDown);
+    window.removeEventListener('pointermove', this.onPointerMove);
+    window.removeEventListener('pointerup', this.onPointerUp);
+
+    this.anim.clearAll();
+    this.clearGroup(this.markersGroup);
+    this.clearGroup(this.hintGroup);
+    this.clearGroup(this.lastMoveGroup);
+    this.clearGroup(this.effectsGroup);
+
+    this.pieceAssets.dispose();
+    this.boardSurfaceTex.dispose();
+    this.walnutFrameTex.dispose();
+    for (const g of this.disposableGeometries) g.dispose();
+    for (const m of this.disposableMaterials) m.dispose();
+
+    this.renderer.dispose();
+    if (this.renderer.domElement.parentNode === this.container) {
+      this.container.removeChild(this.renderer.domElement);
+    }
+  }
+}
