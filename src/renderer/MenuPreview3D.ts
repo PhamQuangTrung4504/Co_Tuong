@@ -71,31 +71,32 @@ export class MenuPreview3D {
 
     const width = Math.max(1, container.clientWidth);
     const height = Math.max(1, container.clientHeight);
-    this.camera = new THREE.PerspectiveCamera(34, width / height, 0.1, 60);
-    this.camera.position.set(0, 8.2, 8.5);
-    this.camera.lookAt(0, -0.3, 0.4);
+    this.camera = new THREE.PerspectiveCamera(31, width / height, 0.1, 60);
+    this.camera.position.set(0, 9.6, 5.2);
+    this.camera.lookAt(0, -0.1, 0.2);
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setSize(width, height);
     this.renderer.shadowMap.enabled = true;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.04;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     container.appendChild(this.renderer.domElement);
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
 
-    const hemi = new THREE.HemisphereLight(0xfff1db, 0x261d17, 1.0);
+    const hemi = new THREE.HemisphereLight(0xfffdf8, 0xd8cbb8, 1.18);
     this.scene.add(hemi);
 
-    const key = new THREE.DirectionalLight(0xfff2dc, 1.5);
-    key.position.set(5, 11, 6);
+    const key = new THREE.DirectionalLight(0xfff9ef, 1.2);
+    key.position.set(4.5, 12, 5.5);
     key.castShadow = true;
     this.scene.add(key);
 
     this.boardTex = createBoardSurfaceTexture();
-    this.frameTex = createWoodGrainTexture('#3a2012', '#1d0f08', 256);
+    this.frameTex = createWoodGrainTexture('#7a5030', '#54341d', 256);
     this.pieceAssets = createPieceVisualAssets();
 
     const frameGeo = new THREE.BoxGeometry(10.2, 0.42, 11.2);

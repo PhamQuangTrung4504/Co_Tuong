@@ -6,8 +6,8 @@ import {
   createWoodGrainTexture,
 } from './textures';
 
-export const PIECE_RADIUS = 0.435;
-export const PIECE_HEIGHT = 0.21;
+export const PIECE_RADIUS = 0.445;
+export const PIECE_HEIGHT = 0.19;
 
 export interface PieceVisualAssets {
   bodyGeometry: THREE.LatheGeometry;
@@ -40,8 +40,8 @@ export function createPieceVisualAssets(): PieceVisualAssets {
   const bodyGeometry = createSculptedBodyGeometry();
   const capGeometry = new THREE.CircleGeometry(PIECE_RADIUS * 0.85, 40);
 
-  const redRimTex = createWoodGrainTexture('#c7965d', '#8c5a2b', 256);
-  const blackRimTex = createWoodGrainTexture('#b3824c', '#744820', 256);
+  const redRimTex = createWoodGrainTexture('#cc9f68', '#9c6e3b', 256);
+  const blackRimTex = createWoodGrainTexture('#b68b58', '#865d30', 256);
 
   const rimMaterials: Record<Color, THREE.MeshStandardMaterial> = {
     w: new THREE.MeshStandardMaterial({

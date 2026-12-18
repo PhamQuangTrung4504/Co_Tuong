@@ -32,8 +32,10 @@ export interface MoveAnimationPayload {
 }
 
 export interface BoardInteractionCallbacks {
-  onSquareSelect?: (square: Square) => void;
+  onSquareSelect?: (square: Square) => boolean;
   onMoveAttempt?: (move: Move) => void;
+  onLockedClick?: () => void;
+  onPieceHover?: (info: { square: Square; clientX: number; clientY: number } | null) => void;
 }
 
 const BOARD_SURFACE_W = 9.6;
@@ -79,7 +81,7 @@ export class BoardRenderer3D {
   private dragStartClient: { x: number; y: number } | null = null;
   private isDraggingActive = false;
 
-  private checkMarkerMesh: THREE.Mesh | null = null;
+  private checkGroup = new THREE.Group();
   private selectionRingMesh: THREE.Mesh | null = null;
   private hintGroup = new THREE.Group();
   private lastMoveGroup = new THREE.Group();
@@ -101,7 +103,7 @@ export class BoardRenderer3D {
     const width = Math.max(1, container.clientWidth);
     const height = Math.max(1, container.clientHeight);
 
-    this.camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 100);
+    this.camera = new THREE.PerspectiveCamera(31, width / height, 0.1, 100);
     this.updateCameraTransform();
 
     this.renderer = new THREE.WebGLRenderer({
@@ -113,7 +115,7 @@ export class BoardRenderer3D {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.06;
+    this.renderer.toneMappingExposure = 1.04;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.setSize(width, height);
     this.softwareGpu = this.isSoftwareRenderer();
@@ -127,12 +129,12 @@ export class BoardRenderer3D {
     this.renderer.domElement.style.height = '100%';
     this.renderer.domElement.style.touchAction = 'none';
 
-    // Studio three-point lighting for warm wooden clarity
-    const hemi = new THREE.HemisphereLight(0xfff4e0, 0x261d17, 0.95);
+    // Bright natural daylight studio lighting
+    const hemi = new THREE.HemisphereLight(0xfffdf8, 0xd8cbb8, 1.18);
     this.scene.add(hemi);
 
-    this.dirLight = new THREE.DirectionalLight(0xfff3dd, 1.55);
-    this.dirLight.position.set(5.5, 13.5, 6.5);
+    this.dirLight = new THREE.DirectionalLight(0xfff9ef, 1.22);
+    this.dirLight.position.set(4.5, 14, 5.5);
     this.dirLight.castShadow = true;
     this.dirLight.shadow.mapSize.set(1024, 1024);
     this.dirLight.shadow.camera.near = 2;
@@ -146,18 +148,19 @@ export class BoardRenderer3D {
     this.scene.add(this.dirLight);
     this.applyQualitySettings();
 
-    const fillLight = new THREE.DirectionalLight(0xcbe0f5, 0.45);
-    fillLight.position.set(-7, 8, -6);
+    const fillLight = new THREE.DirectionalLight(0xdce8f5, 0.42);
+    fillLight.position.set(-6, 9, -5);
     this.scene.add(fillLight);
 
     this.boardSurfaceTex = createBoardSurfaceTexture();
-    this.walnutFrameTex = createWoodGrainTexture('#3c2214', '#1d0f08', 512);
+    this.walnutFrameTex = createWoodGrainTexture('#7a5030', '#54341d', 512);
     this.pieceAssets = createPieceVisualAssets();
 
     this.buildBoardPlinth();
 
     this.scene.add(this.boardGroup);
     this.scene.add(this.lastMoveGroup);
+    this.scene.add(this.checkGroup);
     this.scene.add(this.markersGroup);
     this.scene.add(this.hintGroup);
     this.scene.add(this.piecesGroup);
@@ -248,11 +251,11 @@ export class BoardRenderer3D {
     const narrowScale = aspect < 1 ? 1 / Math.max(0.66, aspect) : 1;
 
     if (this.cameraAngle === 'top-down') {
-      this.camera.position.set(0, 17.5 * narrowScale, 1.35);
-      this.camera.lookAt(0, 0, 0.05);
+      this.camera.position.set(0, 18.2 * narrowScale, 0.35);
+      this.camera.lookAt(0, 0, 0);
     } else {
-      this.camera.position.set(0, 12.8 * narrowScale, 9.6 * narrowScale);
-      this.camera.lookAt(0, -0.25, 0.35);
+      this.camera.position.set(0, 15.8 * narrowScale, 6.2 * narrowScale);
+      this.camera.lookAt(0, -0.05, 0.2);
     }
     this.needsRender = true;
   }
@@ -364,9 +367,12 @@ export class BoardRenderer3D {
     this.needsRender = true;
   }
 
-  animateMove(payload: MoveAnimationPayload): void {
+  animateMove(payload: MoveAnimationPayload, onComplete?: () => void): void {
     const moving = this.pieceMap.get(payload.pieceId);
-    if (!moving) return;
+    if (!moving) {
+      onComplete?.();
+      return;
+    }
 
     const startVec = moving.group.position.clone();
     const targetVec = this.squareToWorld(payload.to);
@@ -406,8 +412,8 @@ export class BoardRenderer3D {
     const isFlip = Boolean(payload.flipReveal);
     const startRotZ = moving.group.rotation.z;
     const targetRotZ = 0;
-    const duration = isFlip ? 360 : 270;
-    const peakLift = isFlip ? 0.72 : 0.44;
+    const duration = isFlip ? 340 : 250;
+    const peakLift = isFlip ? 0.7 : 0.42;
 
     this.anim.add(
       `move-${payload.pieceId}`,
@@ -430,11 +436,13 @@ export class BoardRenderer3D {
           this.effectsGroup,
           targetVec.x,
           targetVec.z,
-          payload.capturedId ? 0xd9483b : 0xd8b163,
+          payload.capturedId ? 0xb82920 : 0x1b7a68,
           this.anim,
           `ripple-${payload.pieceId}`,
         );
+        this.renderer.shadowMap.needsUpdate = true;
         this.needsRender = true;
+        onComplete?.();
       },
     );
 
@@ -482,11 +490,11 @@ export class BoardRenderer3D {
 
     if (this.selectedSquare) {
       const center = this.squareToWorld(this.selectedSquare);
-      const geo = new THREE.RingGeometry(0.41, 0.49, 40);
+      const geo = new THREE.RingGeometry(0.42, 0.505, 40);
       const mat = new THREE.MeshBasicMaterial({
-        color: 0xe9be62,
+        color: 0x1b7a68,
         transparent: true,
-        opacity: 0.92,
+        opacity: 0.94,
         side: THREE.DoubleSide,
       });
       const ring = new THREE.Mesh(geo, mat);
@@ -500,11 +508,11 @@ export class BoardRenderer3D {
       const pos = this.squareToWorld(move.to);
       const isCap = this.captureSet.has(`${move.to.file},${move.to.rank}`);
       if (isCap) {
-        const geo = new THREE.RingGeometry(0.36, 0.47, 36);
+        const geo = new THREE.RingGeometry(0.37, 0.48, 36);
         const mat = new THREE.MeshBasicMaterial({
-          color: 0xd94538,
+          color: 0xb82920,
           transparent: true,
-          opacity: 0.85,
+          opacity: 0.9,
           side: THREE.DoubleSide,
         });
         const ring = new THREE.Mesh(geo, mat);
@@ -514,9 +522,9 @@ export class BoardRenderer3D {
       } else {
         const geo = new THREE.CircleGeometry(0.145, 24);
         const mat = new THREE.MeshBasicMaterial({
-          color: 0xecc46a,
+          color: 0x1b7a68,
           transparent: true,
-          opacity: 0.78,
+          opacity: 0.82,
         });
         const dot = new THREE.Mesh(geo, mat);
         dot.rotation.x = -Math.PI / 2;
@@ -534,11 +542,11 @@ export class BoardRenderer3D {
     }
     for (const sq of [move.from, move.to]) {
       const pos = this.squareToWorld(sq);
-      const geo = new THREE.RingGeometry(0.43, 0.475, 4);
+      const geo = new THREE.RingGeometry(0.43, 0.48, 4);
       const mat = new THREE.MeshBasicMaterial({
-        color: 0xd6a64c,
+        color: 0x9b6b1c,
         transparent: true,
-        opacity: 0.58,
+        opacity: 0.65,
         side: THREE.DoubleSide,
       });
       const frame = new THREE.Mesh(geo, mat);
@@ -550,29 +558,39 @@ export class BoardRenderer3D {
     this.needsRender = true;
   }
 
-  setCheckSquare(square: Square | null): void {
-    if (this.checkMarkerMesh) {
-      this.effectsGroup.remove(this.checkMarkerMesh);
-      this.checkMarkerMesh.geometry.dispose();
-      (this.checkMarkerMesh.material as THREE.Material).dispose();
-      this.checkMarkerMesh = null;
+  setCheckState(generalSquare: Square | null, attackerSquares: Square[] = []): void {
+    this.clearGroup(this.checkGroup);
+
+    if (generalSquare) {
+      const pos = this.squareToWorld(generalSquare);
+      const geo = new THREE.RingGeometry(0.45, 0.545, 40);
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xc92a22,
+        transparent: true,
+        opacity: 0.92,
+        side: THREE.DoubleSide,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.set(pos.x, 0.018, pos.z);
+      this.checkGroup.add(mesh);
     }
 
-    if (square) {
-      const pos = this.squareToWorld(square);
-      const geo = new THREE.RingGeometry(0.45, 0.55, 40);
+    for (const sq of attackerSquares) {
+      const pos = this.squareToWorld(sq);
+      const geo = new THREE.RingGeometry(0.44, 0.52, 40);
       const mat = new THREE.MeshBasicMaterial({
-        color: 0xe3392e,
+        color: 0xd97706,
         transparent: true,
         opacity: 0.9,
         side: THREE.DoubleSide,
       });
       const mesh = new THREE.Mesh(geo, mat);
       mesh.rotation.x = -Math.PI / 2;
-      mesh.position.set(pos.x, 0.018, pos.z);
-      this.effectsGroup.add(mesh);
-      this.checkMarkerMesh = mesh;
+      mesh.position.set(pos.x, 0.017, pos.z);
+      this.checkGroup.add(mesh);
     }
+
     this.needsRender = true;
   }
 
@@ -661,24 +679,26 @@ export class BoardRenderer3D {
   }
 
   private onPointerDown = (e: PointerEvent): void => {
-    if (this.interactionLocked || e.button !== 0) return;
+    if (e.button !== 0) return;
+    if (this.interactionLocked) {
+      this.callbacks.onLockedClick?.();
+      return;
+    }
     const pt = this.getBoardRaycastPoint(e.clientX, e.clientY);
     if (!pt) return;
     const sq = this.worldToSquare(pt);
     if (!sq) return;
 
-    // Clicking a legal destination commits the move directly
-    if (
-      this.selectedSquare &&
-      this.legalTargets.some((m) => m.to.file === sq.file && m.to.rank === sq.rank)
-    ) {
-      this.callbacks.onMoveAttempt?.({ from: this.selectedSquare, to: sq });
+    const selectedNewFriendly = this.callbacks.onSquareSelect?.(sq) ?? false;
+    if (!selectedNewFriendly && this.selectedSquare) {
+      if (sq.file !== this.selectedSquare.file || sq.rank !== this.selectedSquare.rank) {
+        this.callbacks.onMoveAttempt?.({ from: this.selectedSquare, to: sq });
+      }
       return;
     }
 
     const pieceId = this.findPieceAtSquare(sq);
-    this.callbacks.onSquareSelect?.(sq);
-    if (pieceId) {
+    if (pieceId && selectedNewFriendly) {
       this.draggingPieceId = pieceId;
       this.dragStartClient = { x: e.clientX, y: e.clientY };
       this.isDraggingActive = false;
@@ -686,10 +706,9 @@ export class BoardRenderer3D {
   };
 
   private onPointerMove = (e: PointerEvent): void => {
-    if (this.interactionLocked) return;
     const pt = this.getBoardRaycastPoint(e.clientX, e.clientY);
 
-    if (this.draggingPieceId && this.dragStartClient && pt) {
+    if (!this.interactionLocked && this.draggingPieceId && this.dragStartClient && pt) {
       const distPx = Math.hypot(
         e.clientX - this.dragStartClient.x,
         e.clientY - this.dragStartClient.y,
@@ -714,6 +733,7 @@ export class BoardRenderer3D {
     if (!pt) {
       if (this.hoveredPieceId) {
         this.hoveredPieceId = null;
+        this.callbacks.onPieceHover?.(null);
         this.rebuildSelectionAndMarkers();
       }
       return;
@@ -721,6 +741,11 @@ export class BoardRenderer3D {
 
     const sq = this.worldToSquare(pt);
     const nextHover = sq ? this.findPieceAtSquare(sq) : null;
+    if (nextHover && sq) {
+      this.callbacks.onPieceHover?.({ square: sq, clientX: e.clientX, clientY: e.clientY });
+    } else if (this.hoveredPieceId) {
+      this.callbacks.onPieceHover?.(null);
+    }
     if (nextHover !== this.hoveredPieceId) {
       this.hoveredPieceId = nextHover;
       this.renderer.domElement.style.cursor = nextHover ? 'pointer' : 'default';
@@ -740,17 +765,23 @@ export class BoardRenderer3D {
 
     const pt = this.getBoardRaycastPoint(e.clientX, e.clientY);
     const dropSq = pt ? this.worldToSquare(pt) : null;
+    const isLegalTarget =
+      dropSq &&
+      this.selectedSquare &&
+      this.legalTargets.some((m) => m.to.file === dropSq.file && m.to.rank === dropSq.rank);
 
     if (
       dropSq &&
       this.selectedSquare &&
-      this.legalTargets.some((m) => m.to.file === dropSq.file && m.to.rank === dropSq.rank)
+      (dropSq.file !== this.selectedSquare.file || dropSq.rank !== this.selectedSquare.rank)
     ) {
       this.callbacks.onMoveAttempt?.({ from: this.selectedSquare, to: dropSq });
-      return;
+      if (isLegalTarget) {
+        return;
+      }
     }
 
-    // Snap piece back to its square if dropped off-target
+    // Snap piece back to its original square when drop is off-board or illegal
     const handle = this.pieceMap.get(draggedId);
     const origSq = this.pieceSquareMap.get(draggedId);
     if (handle && origSq) {
@@ -792,11 +823,6 @@ export class BoardRenderer3D {
       this.lastFrameTime = now;
 
       const animActive = this.anim.update(dt);
-      if (this.checkMarkerMesh && !this.anim.isReducedMotion()) {
-        const pulse = 0.65 + 0.35 * Math.sin(now * 0.008);
-        (this.checkMarkerMesh.material as THREE.MeshBasicMaterial).opacity = pulse;
-        this.needsRender = true;
-      }
 
       if (animActive || this.needsRender) {
         if (animActive || this.isDraggingActive) {
@@ -837,6 +863,7 @@ export class BoardRenderer3D {
 
     this.anim.clearAll();
     this.clearGroup(this.markersGroup);
+    this.clearGroup(this.checkGroup);
     this.clearGroup(this.hintGroup);
     this.clearGroup(this.lastMoveGroup);
     this.clearGroup(this.effectsGroup);

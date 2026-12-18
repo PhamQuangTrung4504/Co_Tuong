@@ -39,21 +39,20 @@ export function createWoodGrainTexture(
   ctx.fillStyle = baseHex;
   ctx.fillRect(0, 0, size, size);
 
-  // Deterministic warm wood grain streaks
   let seed = 1337;
   const rand = () => {
     seed = (seed * 1664525 + 1013904223) >>> 0;
     return seed / 4294967296;
   };
 
-  for (let i = 0; i < 240; i++) {
+  for (let i = 0; i < 200; i++) {
     const y = rand() * size;
-    const h = 1 + rand() * 3.5;
+    const h = 1 + rand() * 3;
     ctx.fillStyle = grainHex;
-    ctx.globalAlpha = 0.04 + rand() * 0.08;
+    ctx.globalAlpha = 0.035 + rand() * 0.055;
     ctx.beginPath();
     ctx.moveTo(0, y);
-    const wave = (rand() - 0.5) * 18;
+    const wave = (rand() - 0.5) * 14;
     ctx.bezierCurveTo(size * 0.33, y + wave, size * 0.66, y - wave, size, y);
     ctx.lineTo(size, y + h);
     ctx.lineTo(0, y + h);
@@ -70,9 +69,8 @@ export function createWoodGrainTexture(
 }
 
 /**
- * Generates a crisp 2048x2048 Xiangqi board surface texture with warm rosewood finish,
- * double border, 9x10 grid, palace diagonals, star markers, and 楚河 / 漢界 river.
- * Board UV maps U across files (0..8) and V across ranks (0..9).
+ * Generates a bright natural maple Xiangqi board surface texture with crisp dark grid lines,
+ * clear river zone, palace diagonals, star markers, and 楚河 / 漢界 calligraphy.
  */
 export function createBoardSurfaceTexture(): THREE.CanvasTexture {
   const w = 1536;
@@ -80,33 +78,31 @@ export function createBoardSurfaceTexture(): THREE.CanvasTexture {
   const canvas = createCanvas(w, h);
   const ctx = canvas.getContext('2d')!;
 
-  // Warm honey-rosewood gradient base
-  const grad = ctx.createRadialGradient(w * 0.5, h * 0.45, 80, w * 0.5, h * 0.5, h * 0.72);
-  grad.addColorStop(0, '#deb37a');
-  grad.addColorStop(0.55, '#c99357');
-  grad.addColorStop(1, '#a9723c');
+  const grad = ctx.createRadialGradient(w * 0.5, h * 0.45, 90, w * 0.5, h * 0.5, h * 0.72);
+  grad.addColorStop(0, '#f5e1b8');
+  grad.addColorStop(0.6, '#ecd09b');
+  grad.addColorStop(1, '#dfc084');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);
 
-  // Subtle wood grain
+  // Subtle light maple woodgrain
   let seed = 4201;
   const rand = () => {
     seed = (seed * 1664525 + 1013904223) >>> 0;
     return seed / 4294967296;
   };
-  for (let i = 0; i < 360; i++) {
+  for (let i = 0; i < 280; i++) {
     const x = rand() * w;
-    ctx.strokeStyle = i % 3 === 0 ? '#6e3f18' : '#f2ce9c';
-    ctx.globalAlpha = 0.045 + rand() * 0.045;
-    ctx.lineWidth = 1 + rand() * 2.2;
+    ctx.strokeStyle = i % 2 === 0 ? '#b7894b' : '#fff5df';
+    ctx.globalAlpha = 0.035 + rand() * 0.035;
+    ctx.lineWidth = 1 + rand() * 1.8;
     ctx.beginPath();
     ctx.moveTo(x, 0);
-    ctx.bezierCurveTo(x + (rand() - 0.5) * 26, h * 0.35, x + (rand() - 0.5) * 26, h * 0.7, x, h);
+    ctx.bezierCurveTo(x + (rand() - 0.5) * 18, h * 0.35, x + (rand() - 0.5) * 18, h * 0.7, x, h);
     ctx.stroke();
   }
   ctx.globalAlpha = 1;
 
-  // Board plane is 9.6 x 10.6 world units; grid spans 8.0 x 9.0 centered
   const padX = (w * 0.8) / 9.6;
   const padY = (h * 0.8) / 10.6;
   const cellX = (w - 2 * padX) / 8;
@@ -115,17 +111,21 @@ export function createBoardSurfaceTexture(): THREE.CanvasTexture {
   const gx = (file: number) => padX + file * cellX;
   const gy = (rankFromTop: number) => padY + rankFromTop * cellY;
 
-  const inkColor = '#2c180c';
+  // Soft lighter river highlight so the two halves separate effortlessly
+  ctx.fillStyle = 'rgba(255, 250, 238, 0.42)';
+  ctx.fillRect(gx(0), gy(4), cellX * 8, cellY);
+
+  const inkColor = '#26180d';
   ctx.strokeStyle = inkColor;
 
-  // Outer double frame
-  ctx.lineWidth = 6;
+  // Crisp outer double frame
+  ctx.lineWidth = 7;
   ctx.strokeRect(gx(0) - 18, gy(0) - 18, cellX * 8 + 36, cellY * 9 + 36);
-  ctx.lineWidth = 3.2;
+  ctx.lineWidth = 4;
   ctx.strokeRect(gx(0), gy(0), cellX * 8, cellY * 9);
 
   // Horizontal rank lines (0..9)
-  ctx.lineWidth = 2.6;
+  ctx.lineWidth = 3.4;
   for (let r = 0; r <= 9; r++) {
     ctx.beginPath();
     ctx.moveTo(gx(0), gy(r));
@@ -163,7 +163,7 @@ export function createBoardSurfaceTexture(): THREE.CanvasTexture {
     const cx = gx(file);
     const cy = gy(rank);
     const gap = 10;
-    const arm = 16;
+    const arm = 17;
     const drawCorner = (sx: number, sy: number) => {
       ctx.beginPath();
       ctx.moveTo(cx + sx * (gap + arm), cy + sy * gap);
@@ -181,7 +181,7 @@ export function createBoardSurfaceTexture(): THREE.CanvasTexture {
     }
   };
 
-  ctx.lineWidth = 2.4;
+  ctx.lineWidth = 3;
   drawStarTick(1, 2);
   drawStarTick(7, 2);
   drawStarTick(1, 7);
@@ -193,8 +193,8 @@ export function createBoardSurfaceTexture(): THREE.CanvasTexture {
 
   // River calligraphy: 楚 河   漢 界
   ctx.save();
-  ctx.fillStyle = 'rgba(44, 24, 12, 0.78)';
-  ctx.font = 'bold 74px "KaiTi", "STKaiti", "DFKai-SB", "Noto Serif SC", Georgia, serif';
+  ctx.fillStyle = 'rgba(38, 24, 13, 0.84)';
+  ctx.font = 'bold 72px "KaiTi", "STKaiti", "DFKai-SB", "Noto Serif SC", Georgia, serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   const riverY = (gy(4) + gy(5)) * 0.5 + 3;
@@ -202,15 +202,15 @@ export function createBoardSurfaceTexture(): THREE.CanvasTexture {
   ctx.fillText('漢 界', gx(6), riverY);
   ctx.restore();
 
-  // Subtle brass-toned file numbers along edges
+  // Clear file numbers along edges
   ctx.save();
-  ctx.fillStyle = 'rgba(44, 24, 12, 0.55)';
-  ctx.font = '600 22px system-ui, sans-serif';
+  ctx.fillStyle = 'rgba(38, 24, 13, 0.65)';
+  ctx.font = '600 24px system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   for (let f = 0; f < 9; f++) {
-    ctx.fillText(String(f + 1), gx(f), gy(0) - 40);
-    ctx.fillText(String(9 - f), gx(f), gy(9) + 40);
+    ctx.fillText(String(f + 1), gx(f), gy(0) - 42);
+    ctx.fillText(String(9 - f), gx(f), gy(9) + 42);
   }
   ctx.restore();
 
@@ -227,53 +227,38 @@ export function createPieceFaceTexture(color: Color, type: PieceType): THREE.Can
   const cx = size / 2;
   const cy = size / 2;
 
-  // Warm maple/ivory wood face
-  const bg = ctx.createRadialGradient(cx - 40, cy - 40, 20, cx, cy, size * 0.52);
+  // Clean bright ivory wood face for crisp 2D legibility
+  const bg = ctx.createRadialGradient(cx - 35, cy - 35, 24, cx, cy, size * 0.52);
   if (color === 'w') {
-    bg.addColorStop(0, '#fbf0dc');
-    bg.addColorStop(0.7, '#edd4ae');
-    bg.addColorStop(1, '#d5af7d');
+    bg.addColorStop(0, '#fffdf7');
+    bg.addColorStop(0.75, '#f7ebd5');
+    bg.addColorStop(1, '#e8d4b2');
   } else {
-    bg.addColorStop(0, '#f4e6cf');
-    bg.addColorStop(0.7, '#dfc298');
-    bg.addColorStop(1, '#c39c68');
+    bg.addColorStop(0, '#faf8f2');
+    bg.addColorStop(0.75, '#ede5d5');
+    bg.addColorStop(1, '#dcd0b8');
   }
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, size, size);
 
-  // Subtle wood ring lines
-  ctx.strokeStyle = 'rgba(120, 74, 34, 0.08)';
-  ctx.lineWidth = 2;
-  for (let r = 40; r < 245; r += 26) {
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.stroke();
-  }
+  const ink = color === 'w' ? '#b7241c' : '#162c38';
+  const ringAccent = color === 'w' ? 'rgba(183, 36, 28, 0.88)' : 'rgba(22, 44, 56, 0.9)';
 
-  const ink = color === 'w' ? '#a61c1c' : '#122c28';
-  const ringAccent = color === 'w' ? 'rgba(166, 28, 28, 0.85)' : 'rgba(18, 44, 40, 0.88)';
-
-  // Outer & inner carved rings
   ctx.strokeStyle = ringAccent;
-  ctx.lineWidth = 10;
+  ctx.lineWidth = 11;
   ctx.beginPath();
-  ctx.arc(cx, cy, 208, 0, Math.PI * 2);
+  ctx.arc(cx, cy, 212, 0, Math.PI * 2);
   ctx.stroke();
 
   ctx.lineWidth = 4;
   ctx.beginPath();
-  ctx.arc(cx, cy, 192, 0, Math.PI * 2);
+  ctx.arc(cx, cy, 194, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Carved character with subtle inner highlight
   const glyph = color === 'w' ? RED_HANZI[type] : BLACK_HANZI[type];
-  ctx.font = 'bold 236px "KaiTi", "STKaiti", "DFKai-SB", "Noto Serif SC", "SimSun", serif';
+  ctx.font = 'bold 256px "KaiTi", "STKaiti", "DFKai-SB", "Noto Serif SC", "SimSun", serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
-  ctx.fillText(glyph, cx + 2, cy + 12);
-
   ctx.fillStyle = ink;
   ctx.fillText(glyph, cx, cy + 8);
 
@@ -290,21 +275,21 @@ export function createBanqiBackTexture(color: Color): THREE.CanvasTexture {
   const cx = size / 2;
   const cy = size / 2;
 
-  const grad = ctx.createRadialGradient(cx - 30, cy - 30, 18, cx, cy, size * 0.54);
+  const grad = ctx.createRadialGradient(cx - 28, cy - 28, 20, cx, cy, size * 0.54);
   if (color === 'w') {
-    grad.addColorStop(0, '#6a231c');
-    grad.addColorStop(0.75, '#471511');
-    grad.addColorStop(1, '#2b0b09');
+    grad.addColorStop(0, '#a3352a');
+    grad.addColorStop(0.75, '#7e241c');
+    grad.addColorStop(1, '#581611');
   } else {
-    grad.addColorStop(0, '#223635');
-    grad.addColorStop(0.75, '#152423');
-    grad.addColorStop(1, '#0b1414');
+    grad.addColorStop(0, '#2a5f5a');
+    grad.addColorStop(0.75, '#1d4642');
+    grad.addColorStop(1, '#122e2b');
   }
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
 
-  const brass = color === 'w' ? '#d4a65a' : '#8cb3a6';
-  ctx.strokeStyle = brass;
+  const trim = color === 'w' ? '#f5dcb0' : '#cbe6dd';
+  ctx.strokeStyle = trim;
   ctx.lineWidth = 10;
   ctx.beginPath();
   ctx.arc(cx, cy, 206, 0, Math.PI * 2);
@@ -315,7 +300,6 @@ export function createBanqiBackTexture(color: Color): THREE.CanvasTexture {
   ctx.arc(cx, cy, 186, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Traditional octagonal seal motif on hidden Banqi face
   ctx.lineWidth = 5;
   ctx.beginPath();
   for (let i = 0; i < 8; i++) {
@@ -328,7 +312,7 @@ export function createBanqiBackTexture(color: Color): THREE.CanvasTexture {
   ctx.closePath();
   ctx.stroke();
 
-  ctx.fillStyle = brass;
+  ctx.fillStyle = trim;
   ctx.font = 'bold 124px "KaiTi", "STKaiti", "Noto Serif SC", serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
