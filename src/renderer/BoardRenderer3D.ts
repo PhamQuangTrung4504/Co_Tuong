@@ -67,6 +67,7 @@ export class BoardRenderer3D {
   private perspective: Color = 'w';
   private cameraAngle: CameraAngleMode = 'classic-3d';
   private quality: GraphicsQuality = 'high';
+  private readonly softwareGpu: boolean;
   private interactionLocked = false;
   private callbacks: BoardInteractionCallbacks = {};
 
@@ -110,11 +111,15 @@ export class BoardRenderer3D {
     });
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.06;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.setSize(width, height);
-    this.applyQualitySettings();
+    this.softwareGpu = this.isSoftwareRenderer();
+    if (this.softwareGpu) {
+      this.quality = 'low';
+    }
 
     container.appendChild(this.renderer.domElement);
     this.renderer.domElement.style.display = 'block';
@@ -129,16 +134,17 @@ export class BoardRenderer3D {
     this.dirLight = new THREE.DirectionalLight(0xfff3dd, 1.55);
     this.dirLight.position.set(5.5, 13.5, 6.5);
     this.dirLight.castShadow = true;
-    this.dirLight.shadow.mapSize.set(2048, 2048);
+    this.dirLight.shadow.mapSize.set(1024, 1024);
     this.dirLight.shadow.camera.near = 2;
     this.dirLight.shadow.camera.far = 30;
-    const d = 6.5;
+    const d = 5.8;
     this.dirLight.shadow.camera.left = -d;
     this.dirLight.shadow.camera.right = d;
     this.dirLight.shadow.camera.top = d;
     this.dirLight.shadow.camera.bottom = -d;
     this.dirLight.shadow.bias = -0.0005;
     this.scene.add(this.dirLight);
+    this.applyQualitySettings();
 
     const fillLight = new THREE.DirectionalLight(0xcbe0f5, 0.45);
     fillLight.position.set(-7, 8, -6);
@@ -161,6 +167,7 @@ export class BoardRenderer3D {
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
     this.resizeObserver.observe(container);
 
+    this.renderer.compile(this.scene, this.camera);
     this.lastFrameTime = performance.now();
     this.startLoop();
   }
@@ -263,6 +270,7 @@ export class BoardRenderer3D {
       }
     }
     this.rebuildSelectionAndMarkers();
+    this.renderer.shadowMap.needsUpdate = true;
     this.needsRender = true;
   }
 
@@ -279,16 +287,31 @@ export class BoardRenderer3D {
     this.needsRender = true;
   }
 
+  private isSoftwareRenderer(): boolean {
+    try {
+      const gl = this.renderer.getContext();
+      const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+      const raw = dbg
+        ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL))
+        : String(gl.getParameter(gl.RENDERER));
+      return /swiftshader|llvmpipe|software|mesa offscreen/i.test(raw);
+    } catch {
+      return false;
+    }
+  }
+
   private applyQualitySettings(): void {
-    const maxDpr = this.quality === 'high' ? 2 : this.quality === 'medium' ? 1.5 : 1;
+    const effective = this.softwareGpu ? 'low' : this.quality;
+    const maxDpr = effective === 'high' ? 2 : effective === 'medium' ? 1.5 : 1;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
 
-    const shadowRes = this.quality === 'high' ? 2048 : this.quality === 'medium' ? 1024 : 512;
-    if (this.dirLight.shadow.mapSize.x !== shadowRes) {
+    const shadowRes = effective === 'high' ? 1536 : effective === 'medium' ? 1024 : 512;
+    if (this.dirLight && this.dirLight.shadow.mapSize.x !== shadowRes) {
       this.dirLight.shadow.mapSize.set(shadowRes, shadowRes);
       this.dirLight.shadow.map?.dispose();
       this.dirLight.shadow.map = null;
     }
+    this.renderer.shadowMap.needsUpdate = true;
   }
 
   setReducedMotion(reduced: boolean): void {
@@ -337,6 +360,7 @@ export class BoardRenderer3D {
       }
     });
 
+    this.renderer.shadowMap.needsUpdate = true;
     this.needsRender = true;
   }
 
@@ -431,6 +455,7 @@ export class BoardRenderer3D {
       }
     }
     this.rebuildSelectionAndMarkers();
+    this.renderer.shadowMap.needsUpdate = true;
     this.needsRender = true;
   }
 
@@ -774,6 +799,9 @@ export class BoardRenderer3D {
       }
 
       if (animActive || this.needsRender) {
+        if (animActive || this.isDraggingActive) {
+          this.renderer.shadowMap.needsUpdate = true;
+        }
         this.renderer.render(this.scene, this.camera);
         this.needsRender = false;
       }

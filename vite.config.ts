@@ -8,11 +8,17 @@ const isolationHeaders = {
 };
 
 export default defineConfig(({ command }) => {
-  const envBase = (
-    globalThis as { process?: { env?: Record<string, string | undefined> } }
-  ).process?.env?.VITE_BASE;
+  const proc = (
+    globalThis as {
+      process?: { argv?: string[]; env?: Record<string, string | undefined> };
+    }
+  ).process;
+  const envBase = proc?.env?.VITE_BASE;
+  const isPreview = proc?.argv?.includes('preview') ?? false;
+  const base =
+    envBase ?? (command === 'serve' && !isPreview ? '/' : '/Co_Tuong/');
   return {
-    base: command === 'serve' ? '/' : (envBase ?? '/Co_Tuong/'),
+    base,
   plugins: [react()],
   server: {
     headers: isolationHeaders,

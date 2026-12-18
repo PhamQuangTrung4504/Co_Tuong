@@ -176,6 +176,17 @@ function toBanqiRenderItems(game: BanqiGame): RenderPieceItem[] {
 let xiangqiEngine: XiangqiEngineManager | null = null;
 let banqiEngine: BanqiEngineManager | null = null;
 
+let lastTelemetryEmitMs = 0;
+let lastTelemetryDepth = -1;
+let lastClockTickKey = '';
+
+function clockDisplayKey(s: ClockSnapshot): string {
+  const wSec = s.totalRemainingMs.w === null ? 'inf' : String(Math.ceil(s.totalRemainingMs.w / 1000));
+  const bSec = s.totalRemainingMs.b === null ? 'inf' : String(Math.ceil(s.totalRemainingMs.b / 1000));
+  const tSec = s.turnRemainingMs === null ? 'inf' : String(Math.ceil(s.turnRemainingMs / 1000));
+  return `${s.running}|${s.paused}|${s.activeColor}|${wSec}|${bSec}|${tSec}|${s.expired?.kind ?? ''}`;
+}
+
 function getXiangqiEngine(): XiangqiEngineManager {
   if (!xiangqiEngine) {
     xiangqiEngine = new XiangqiEngineManager({
@@ -185,7 +196,12 @@ function getXiangqiEngine(): XiangqiEngineManager {
         }
       },
       onTelemetry: (info) => {
-        useGameStore.setState({ engineTelemetry: info });
+        const now = Date.now();
+        if (info.depth !== lastTelemetryDepth || now - lastTelemetryEmitMs >= 140) {
+          lastTelemetryDepth = info.depth;
+          lastTelemetryEmitMs = now;
+          useGameStore.setState({ engineTelemetry: info });
+        }
       },
     });
   }
@@ -203,44 +219,7 @@ function getBanqiEngine(): BanqiEngineManager {
   return banqiEngine;
 }
 
-const gameClock = new GameClock(initialSettings.timeControlId, {
-  onTick: (snapshot) => {
-    useGameStore.setState({ clockSnapshot: snapshot });
-  },
-  onWarning: (color, secondsLeft) => {
-    const state = useGameStore.getState();
-    if (color === state.playerColor) {
-      soundManager.playClockWarning(secondsLeft <= 10);
-    }
-  },
-  onTimeout: (color, kind) => {
-    const state = useGameStore.getState();
-    if (state.screen !== 'game' || state.status.over) return;
-    matchGeneration++;
-    getXiangqiEngine().cancel();
-    getBanqiEngine().cancel();
-
-    let nextStatus: GameStatus;
-    if (state.mode === 'xiangqi' && xiangqiGame) {
-      nextStatus = xiangqiGame.timeout(color, kind);
-    } else if (state.mode === 'banqi' && banqiGame) {
-      nextStatus = banqiGame.timeout(color, kind);
-    } else {
-      return;
-    }
-
-    rendererRef?.setInteractionLocked(true);
-    rendererRef?.setSelection(null, [], () => false);
-    soundManager.playGameOver(nextStatus.winner === state.playerColor);
-    useGameStore.setState({
-      status: nextStatus,
-      aiThinking: false,
-      selectedSquare: null,
-      legalMovesForSelected: [],
-      canUndo: false,
-    });
-  },
-});
+const gameClock = new GameClock(initialSettings.timeControlId);
 
 if (typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', () => {
@@ -820,6 +799,49 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     set({ rulesOpen: open });
   },
 }));
+
+gameClock.setCallbacks({
+  onTick: (snapshot) => {
+    const key = clockDisplayKey(snapshot);
+    if (key !== lastClockTickKey) {
+      lastClockTickKey = key;
+      useGameStore.setState({ clockSnapshot: snapshot });
+    }
+  },
+  onWarning: (color, secondsLeft) => {
+    const state = useGameStore.getState();
+    if (color === state.playerColor) {
+      soundManager.playClockWarning(secondsLeft <= 10);
+    }
+  },
+  onTimeout: (color, kind) => {
+    const state = useGameStore.getState();
+    if (state.screen !== 'game' || state.status.over) return;
+    matchGeneration++;
+    getXiangqiEngine().cancel();
+    getBanqiEngine().cancel();
+
+    let nextStatus: GameStatus;
+    if (state.mode === 'xiangqi' && xiangqiGame) {
+      nextStatus = xiangqiGame.timeout(color, kind);
+    } else if (state.mode === 'banqi' && banqiGame) {
+      nextStatus = banqiGame.timeout(color, kind);
+    } else {
+      return;
+    }
+
+    rendererRef?.setInteractionLocked(true);
+    rendererRef?.setSelection(null, [], () => false);
+    soundManager.playGameOver(nextStatus.winner === state.playerColor);
+    useGameStore.setState({
+      status: nextStatus,
+      aiThinking: false,
+      selectedSquare: null,
+      legalMovesForSelected: [],
+      canUndo: false,
+    });
+  },
+});
 
 function commitMoveAndProceed(move: Move, expectedGeneration: number): void {
   if (expectedGeneration !== matchGeneration) return;
