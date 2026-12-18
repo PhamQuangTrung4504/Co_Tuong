@@ -152,7 +152,7 @@ export function Modals() {
                 </button>
                 <button
                   type="button"
-                  className={`${btn.btn} ${confirmModal === 'resign' ? btn.danger : btn.gold}`}
+                  className={`${btn.btn} ${confirmModal === 'resign' ? btn.danger : btn.primary}`}
                   onClick={() => {
                     if (confirmModal === 'resign') resignMatch();
                     else if (confirmModal === 'restart') restartMatch();
@@ -203,7 +203,7 @@ export function Modals() {
                 </button>
                 <button
                   type="button"
-                  className={`${btn.btn} ${btn.gold}`}
+                  className={`${btn.btn} ${btn.primary}`}
                   onClick={restartMatch}
                   data-testid="result-rematch-btn"
                 >

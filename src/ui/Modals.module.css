@@ -2,7 +2,7 @@
   position: fixed;
   inset: 0;
   z-index: 50;
-  background: rgba(10, 26, 26, 0.68);
+  background: rgba(10, 22, 19, 0.65);
   backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
@@ -12,107 +12,110 @@
 
 .modal {
   width: 100%;
-  max-width: 470px;
-  background: linear-gradient(180deg, var(--surface-ivory-light) 0%, var(--surface-ivory) 100%);
-  border: 3px solid var(--wood-walnut);
-  border-radius: var(--radius-xl);
+  max-width: 460px;
+  max-height: 90dvh;
+  background: var(--surface-paper);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow-modal);
   overflow: hidden;
-  animation: modalPop var(--dur-med) var(--ease-spring);
+  display: flex;
+  flex-direction: column;
+  animation: modalPop var(--dur-med) var(--ease-out);
 }
 
 .modalWide {
-  max-width: 530px;
+  max-width: 520px;
 }
 
 @keyframes modalPop {
   from {
     opacity: 0;
-    transform: translateY(8px) scale(0.96);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translateY(0);
   }
 }
 
 .ribbonHeader {
   display: flex;
   align-items: center;
-  gap: 0.55rem;
+  gap: 0.52rem;
   padding: 0.78rem 1.15rem;
-  background: linear-gradient(180deg, #7e4e2d 0%, #5b371f 100%);
-  border-bottom: 2.5px solid var(--wood-walnut-dark);
-  color: #f9e1a4;
+  background: #1c3832;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  color: var(--text-on-dark);
 }
 
 .ribbonIcon {
   display: inline-flex;
   align-items: center;
-  color: var(--accent-gold);
+  color: var(--text-on-dark-muted);
 }
 
 .ribbonTitle {
   margin: 0;
   flex: 1;
   font-family: var(--font-display);
-  font-size: 1.06rem;
-  font-weight: 800;
-  color: #fffaf0;
+  font-size: 1.04rem;
+  font-weight: 700;
+  color: #ffffff;
 }
 
 .ribbonClose {
-  background: rgba(0, 0, 0, 0.22);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: 7px;
-  padding: 0.26rem;
-  color: #fffaf0;
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 6px;
+  padding: 0.28rem;
+  color: #ffffff;
   display: inline-flex;
   align-items: center;
 }
 
 .ribbonClose:hover {
-  background: rgba(0, 0, 0, 0.36);
+  background: rgba(255, 255, 255, 0.12);
 }
 
 .resultBanner {
   display: flex;
   align-items: center;
   gap: 0.65rem;
-  padding: 0.85rem 1.2rem;
-  border-bottom: 2.5px solid var(--wood-walnut-dark);
+  padding: 0.85rem 1.15rem;
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 .bannerWin {
-  background: linear-gradient(180deg, #2d8d68 0%, #1d6247 100%);
-  color: #fffdf6;
+  background: var(--accent-jade);
+  color: #ffffff;
 }
 
 .bannerLoss {
-  background: linear-gradient(180deg, #cf4e3e 0%, #9b2a1d 100%);
-  color: #fff9f6;
+  background: var(--accent-vermilion);
+  color: #ffffff;
 }
 
 .bannerDraw {
-  background: linear-gradient(180deg, #d69d36 0%, #a47015 100%);
-  color: #2b1a07;
+  background: #9f6024;
+  color: #ffffff;
 }
 
 .trophyWrap {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 2.2rem;
-  height: 2.2rem;
+  width: 2.15rem;
+  height: 2.15rem;
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.18);
 }
 
 .resultBadgeText {
   font-family: var(--font-display);
-  font-size: 1rem;
-  font-weight: 800;
-  letter-spacing: 0.04em;
+  font-size: 0.98rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
 }
 
 .modalBody {
@@ -120,21 +123,22 @@
   display: flex;
   flex-direction: column;
   gap: 0.72rem;
+  overflow-y: auto;
 }
 
 .title {
   margin: 0;
   font-family: var(--font-display);
   font-size: 1.16rem;
-  font-weight: 800;
+  font-weight: 700;
   color: var(--text-ink);
   line-height: 1.3;
 }
 
 .bodyText {
   margin: 0;
-  color: var(--text-ink-soft);
-  font-size: 0.91rem;
+  color: var(--text-secondary);
+  font-size: 0.92rem;
   line-height: 1.48;
 }
 
@@ -145,9 +149,9 @@
   align-self: flex-start;
   padding: 0.32rem 0.72rem;
   border-radius: var(--radius-sm);
-  background: var(--surface-ivory-warm);
-  border: 1px solid var(--border-ivory);
-  font-size: 0.83rem;
+  background: var(--surface-parchment);
+  border: 1px solid var(--border-subtle);
+  font-size: 0.84rem;
   color: var(--text-ink);
 }
 
@@ -161,8 +165,8 @@
   display: flex;
   flex-direction: column;
   gap: 0.28rem;
-  font-size: 0.85rem;
-  font-weight: 700;
+  font-size: 0.86rem;
+  font-weight: 600;
   color: var(--text-ink);
 }
 
@@ -170,10 +174,10 @@
   display: flex;
   flex-direction: column;
   gap: 0.52rem;
-  padding: 0.7rem 0.85rem;
+  padding: 0.72rem 0.85rem;
   border-radius: var(--radius-md);
-  background: var(--surface-ivory-warm);
-  border: 1.5px solid var(--border-ivory);
+  background: var(--surface-parchment);
+  border: 1px solid var(--border-subtle);
 }
 
 .checkRow {
@@ -207,8 +211,8 @@
   width: 44px;
   height: 24px;
   border-radius: 999px;
-  background: #b9a47e;
-  border: 1.5px solid #86714d;
+  background: #b7c0ba;
+  border: 1px solid rgba(31, 42, 39, 0.25);
   position: relative;
   transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
 }
@@ -218,17 +222,17 @@
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 17px;
-  height: 17px;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
-  background: #fffdf8;
-  box-shadow: 0 2px 3px rgba(0, 0, 0, 0.28);
-  transition: transform var(--dur-fast) var(--ease-spring);
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  transition: transform var(--dur-fast) var(--ease-out);
 }
 
 .switchInput:checked + .switchTrack {
   background: var(--accent-jade);
-  border-color: var(--accent-jade-dark);
+  border-color: var(--accent-jade-hover);
 }
 
 .switchInput:checked + .switchTrack::after {
@@ -236,7 +240,7 @@
 }
 
 .switchInput:focus-visible + .switchTrack {
-  outline: 2px solid var(--accent-gold);
+  outline: 2px solid var(--accent-jade);
   outline-offset: 2px;
 }
 

@@ -7,6 +7,7 @@ import { useGameStore } from '../state/gameStore';
 import btn from './GameButton.module.css';
 import { IconBook, IconCheck, IconClock, IconPlay, IconSettings } from './Icons';
 import styles from './ModeSelectScreen.module.css';
+import { SceneryBackdrop } from './SceneryBackdrop';
 
 interface ModeCardProps {
   mode: GameMode;
@@ -37,13 +38,10 @@ function ModeCard({
   }, [mode, reducedMotion]);
 
   return (
-    <article
-      className={`${styles.card} ${mode === 'xiangqi' ? styles.cardXiangqi : styles.cardBanqi}`}
-      data-testid={`mode-card-${mode}`}
-    >
+    <article className={styles.card} data-testid={`mode-card-${mode}`}>
       <div className={styles.previewStage}>
         <div className={styles.previewFrame} ref={previewRef} />
-        <span className={`${styles.modeRibbon} ${mode === 'xiangqi' ? styles.ribbonGold : styles.ribbonJade}`}>
+        <span className={`${styles.modeTag} ${mode === 'xiangqi' ? styles.tagOak : styles.tagJade}`}>
           {tag}
         </span>
       </div>
@@ -58,7 +56,7 @@ function ModeCard({
           {highlights.map((item) => (
             <li key={item}>
               <span className={styles.bulletIcon}>
-                <IconCheck size={14} />
+                <IconCheck size={13} />
               </span>
               <span>{item}</span>
             </li>
@@ -71,7 +69,7 @@ function ModeCard({
           onClick={onSelect}
           data-testid={`start-${mode}`}
         >
-          <IconPlay size={16} />
+          <IconPlay size={15} />
           <span>Chơi {title}</span>
         </button>
       </div>
@@ -97,17 +95,7 @@ export function ModeSelectScreen() {
 
   return (
     <div className={styles.screen}>
-      {/* Restrained stylized courtyard silhouette backdrop */}
-      <svg className={styles.backdropArt} viewBox="0 0 1440 420" preserveAspectRatio="none" aria-hidden="true">
-        <path
-          d="M0 320 Q240 245 480 290 T960 270 T1440 300 L1440 420 L0 420 Z"
-          fill="rgba(16, 42, 42, 0.42)"
-        />
-        <path
-          d="M0 365 Q360 315 720 350 T1440 335 L1440 420 L0 420 Z"
-          fill="rgba(12, 32, 32, 0.56)"
-        />
-      </svg>
+      <SceneryBackdrop />
 
       <div className={styles.inner}>
         <header className={styles.header}>
@@ -117,7 +105,7 @@ export function ModeSelectScreen() {
             </div>
             <div>
               <h1 className={styles.title}>Kỳ Đạo</h1>
-              <p className={styles.tagline}>Kỳ đài Cờ Tướng &amp; Cờ Úp 2.5D · Trí tuệ nhân tạo Pikafish</p>
+              <p className={styles.tagline}>Cờ Tướng &amp; Cờ Úp 2.5D · Trí tuệ nhân tạo Pikafish</p>
             </div>
           </div>
 
@@ -128,7 +116,7 @@ export function ModeSelectScreen() {
               onClick={() => setRulesOpen(true)}
               data-testid="open-rules-btn"
             >
-              <IconBook size={16} />
+              <IconBook size={15} />
               <span>Hướng dẫn &amp; Luật chơi</span>
             </button>
             <button
@@ -137,7 +125,7 @@ export function ModeSelectScreen() {
               onClick={() => setSettingsOpen(true)}
               data-testid="open-settings-menu-btn"
             >
-              <IconSettings size={16} />
+              <IconSettings size={15} />
               <span>Cài đặt</span>
             </button>
           </div>
