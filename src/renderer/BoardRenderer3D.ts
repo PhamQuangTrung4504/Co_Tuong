@@ -151,9 +151,9 @@ export class BoardRenderer3D {
     this.dirLight.shadow.camera.right = d;
     this.dirLight.shadow.camera.top = d;
     this.dirLight.shadow.camera.bottom = -d;
-    this.dirLight.shadow.bias = -0.0004;
+    this.dirLight.shadow.bias = -0.001;
     this.dirLight.shadow.normalBias = 0.015;
-    this.dirLight.shadow.radius = 2.2;
+    this.dirLight.shadow.radius = 2.0;
     this.scene.add(this.dirLight);
     this.applyQualitySettings();
 
@@ -251,7 +251,6 @@ export class BoardRenderer3D {
     ] as const) {
       const rail = new THREE.Mesh(geo, frameMat);
       rail.position.set(rx, 0.002, rz);
-      rail.castShadow = true;
       rail.receiveShadow = true;
       this.boardGroup.add(rail);
     }
@@ -276,10 +275,11 @@ export class BoardRenderer3D {
   }
 
   private syncPieceShadow(handle: PieceMeshHandle, x: number, z: number, liftHeight = 0): void {
+    // Match light at (+5.2, +12.5, +6.2) -> contact shadow shifts gently toward (-X, -Z)
     handle.contactShadow.position.set(
-      x + 0.028 + liftHeight * 0.08,
+      x - 0.022 - liftHeight * 0.08,
       SHADOW_Y,
-      z - 0.02 + liftHeight * 0.04,
+      z - 0.026 - liftHeight * 0.08,
     );
     const s = 1 + liftHeight * 0.24;
     handle.contactShadow.scale.set(s, s, 1);
@@ -341,6 +341,7 @@ export class BoardRenderer3D {
     const camPos = target.clone().addScaledVector(viewDir, requiredDist);
     this.camera.position.copy(camPos);
     this.camera.lookAt(target);
+    this.camera.updateMatrixWorld();
     this.needsRender = true;
   }
 
@@ -910,8 +911,9 @@ export class BoardRenderer3D {
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.updateCameraTransform();
-    this.renderer.setSize(width, height);
-    this.needsRender = true;
+    this.renderer.setSize(width, height, false);
+    this.renderer.render(this.scene, this.camera);
+    this.needsRender = false;
   }
 
   private startLoop(): void {
@@ -938,6 +940,7 @@ export class BoardRenderer3D {
 
   /** Helper for automated E2E verification of board coordinates */
   getSquareClientPosition(sq: Square): { x: number; y: number } {
+    this.camera.updateMatrixWorld();
     const world = this.squareToWorld(sq);
     world.y = PIECE_RADIUS * 0.3;
     const projected = world.project(this.camera);

@@ -154,7 +154,7 @@ export class MenuPreview3D {
       const px = d.file - 4;
       const pz = 4.5 - d.rank;
       handle.group.position.set(px, PIECE_HEIGHT / 2 + 0.004, pz);
-      handle.contactShadow.position.set(px + 0.025, 0.006, pz - 0.02);
+      handle.contactShadow.position.set(px - 0.022, 0.006, pz - 0.026);
       this.root.add(handle.contactShadow);
       this.root.add(handle.group);
     });

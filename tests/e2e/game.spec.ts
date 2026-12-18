@@ -79,7 +79,7 @@ test.describe('Kỳ Đạo 2.5D Upgrade — Full E2E, Warnings, Rules & Multi-Vi
       { width: 1440, height: 900 },
     ]) {
       await page.setViewportSize(vp);
-      await page.waitForTimeout(120);
+      await page.waitForTimeout(180);
       const metrics = await page.evaluate(() => {
         const host = document.querySelector('[data-testid="board-3d-host"]');
         const rect = host?.getBoundingClientRect();
