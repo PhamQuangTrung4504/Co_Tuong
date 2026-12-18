@@ -1,0 +1,11 @@
+node_modules/
+dist/
+playwright-report/
+test-results/
+public/engine/*.wasm
+public/engine/*.nnue
+public/engine/*.pikafish.js
+public/engine/engine.worker.js
+public/engine/COPYING.txt
+.env
+*.local
