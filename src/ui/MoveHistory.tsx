@@ -16,14 +16,24 @@ export function MoveHistory({ moves }: MoveHistoryProps) {
     }
   }, [moves.length]);
 
-  const rows: Array<{ moveNum: number; red?: DisplayMoveEntry; black?: DisplayMoveEntry }> = [];
+  const rows: Array<{
+    moveNum: number;
+    red?: DisplayMoveEntry;
+    redIdx: number;
+    black?: DisplayMoveEntry;
+    blackIdx: number;
+  }> = [];
   for (let i = 0; i < moves.length; i += 2) {
     rows.push({
       moveNum: Math.floor(i / 2) + 1,
       red: moves[i],
+      redIdx: i,
       black: moves[i + 1],
+      blackIdx: i + 1,
     });
   }
+
+  const latestIdx = moves.length - 1;
 
   return (
     <div className={styles.container}>
@@ -42,14 +52,22 @@ export function MoveHistory({ moves }: MoveHistoryProps) {
                   <td className={styles.num}>{row.moveNum}.</td>
                   <td className={styles.cell}>
                     {row.red ? (
-                      <span className={row.red.check ? styles.checkMove : styles.redMove}>
+                      <span
+                        className={`${row.red.check ? styles.checkMove : styles.redMove} ${
+                          row.redIdx === latestIdx ? styles.latestMove : ''
+                        }`}
+                      >
                         {row.red.notation}
                       </span>
                     ) : null}
                   </td>
                   <td className={styles.cell}>
                     {row.black ? (
-                      <span className={row.black.check ? styles.checkMove : styles.blackMove}>
+                      <span
+                        className={`${row.black.check ? styles.checkMove : styles.blackMove} ${
+                          row.blackIdx === latestIdx ? styles.latestMove : ''
+                        }`}
+                      >
                         {row.black.notation}
                       </span>
                     ) : null}

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { DIFFICULTY_LEVELS } from '../config/aiLevels';
 import { formatScoreLabel } from '../engine/types';
 import { BoardRenderer3D } from '../renderer/BoardRenderer3D';
@@ -16,6 +16,8 @@ import {
   IconHandshake,
   IconHint,
   IconInfo,
+  IconList,
+  IconMore,
   IconPause,
   IconPlay,
   IconRestart,
@@ -27,6 +29,7 @@ import {
   IconWarning,
 } from './Icons';
 import { MoveHistory } from './MoveHistory';
+import { SceneryBackdrop } from './SceneryBackdrop';
 
 const HANZI_MAP: Record<Color, Record<PieceType, string>> = {
   w: { k: '帥', a: '仕', b: '相', n: '傌', r: '俥', c: '炮', p: '兵' },
@@ -35,10 +38,10 @@ const HANZI_MAP: Record<Color, Record<PieceType, string>> = {
 
 function CapturedStrip({ items }: { items: CapturedTrayItem[] }) {
   if (items.length === 0) {
-    return <span className={styles.noCaptures}>Chưa bắt quân</span>;
+    return null;
   }
   return (
-    <div className={styles.capturedStrip}>
+    <div className={styles.capturedStrip} aria-label="Quân đã bắt">
       {items.map((item, idx) => (
         <span
           key={`${item.color}-${item.type}-${idx}`}
@@ -52,8 +55,11 @@ function CapturedStrip({ items }: { items: CapturedTrayItem[] }) {
   );
 }
 
+type MobileDrawer = 'none' | 'history' | 'more';
+
 export function GameScreen() {
   const boardHostRef = useRef<HTMLDivElement | null>(null);
+  const [drawer, setDrawer] = useState<MobileDrawer>('none');
 
   const mode = useGameStore((s) => s.mode);
   const difficulty = useGameStore((s) => s.difficulty);
@@ -128,322 +134,442 @@ export function GameScreen() {
     ? formatScoreLabel(engineTelemetry.score, playerColor)
     : null;
 
+  const closeDrawer = () => setDrawer('none');
+
   return (
-    <div className={styles.layout} data-testid="game-screen">
-      <section className={styles.arena}>
-        {/* Opponent Plaque */}
-        <header className={`${styles.playerBar} ${isAiTurn ? styles.barActive : ''}`}>
-          <div className={styles.identity}>
-            <div
-              className={`${styles.avatar} ${
-                aiColor === 'w' ? styles.avatarRed : styles.avatarBlack
-              }`}
-            >
-              {aiColor === 'w' ? '帥' : '將'}
-            </div>
-            <div className={styles.meta}>
-              <div className={styles.nameRow}>
-                <span className={styles.playerName}>
-                  AI Kỳ Đạo ({DIFFICULTY_LEVELS[difficulty].label})
-                </span>
-                <span className={styles.engineBadge} data-testid="engine-badge">
-                  {engineStatus.label}
-                </span>
-                {aiThinking ? (
-                  <span className={styles.thinkingBadge} data-testid="ai-thinking">
-                    <span className={styles.pulseDot} aria-hidden="true" />
-                    <span>Đang tính toán…</span>
-                  </span>
-                ) : null}
-              </div>
-              <div className={styles.subRow}>
-                {engineStatus.tier === 'pikafish-loading' &&
-                engineStatus.netProgress !== null ? (
-                  <span className={styles.netProgress}>
-                    Nạp NNUE: {engineStatus.netProgress}%
-                  </span>
-                ) : engineTelemetry ? (
-                  <span className={styles.telemetry}>
-                    Độ sâu {engineTelemetry.depth} · Điểm {evalText}
-                  </span>
-                ) : (
-                  <span className={styles.telemetry}>{engineStatus.detail}</span>
-                )}
-                <span className={styles.sep}>•</span>
-                <CapturedStrip items={aiCaptures} />
-              </div>
-            </div>
-          </div>
+    <div className={styles.pageRoot}>
+      <SceneryBackdrop />
 
-          <ClockDisplay color={aiColor} snapshot={clockSnapshot} isActive={isAiTurn} />
-        </header>
-
-        {/* Center 2.5D Board Viewport */}
-        <div className={styles.boardStage}>
-          <div className={styles.canvasHost} ref={boardHostRef} data-testid="board-3d-host" />
-
-          {warningAlert ? (
-            <div
-              key={warningAlert.id}
-              className={`${styles.warningPopup} ${
-                warningAlert.severity === 'error'
-                  ? styles.warnError
-                  : warningAlert.severity === 'warning'
-                    ? styles.warnAmber
-                    : styles.warnInfo
-              }`}
-              role="alert"
-              data-testid="illegal-move-popup"
-            >
-              <span className={styles.warnIcon}>
-                {warningAlert.severity === 'error' ? (
-                  <IconShieldAlert size={19} />
-                ) : warningAlert.severity === 'warning' ? (
-                  <IconWarning size={19} />
-                ) : (
-                  <IconInfo size={19} />
-                )}
-              </span>
-              <div className={styles.warnContent}>
-                <strong className={styles.warnTitle}>{warningAlert.title}</strong>
-                <span className={styles.warnMessage}>{warningAlert.message}</span>
-              </div>
-              <button
-                type="button"
-                className={styles.warnClose}
-                onClick={dismissWarning}
-                aria-label="Đóng thông báo"
+      <div className={styles.layout} data-testid="game-screen">
+        <section className={styles.arena}>
+          {/* Opponent Plaque */}
+          <header
+            className={`${styles.playerBar} ${styles.opponentBar} ${isAiTurn ? styles.barActive : ''}`}
+          >
+            <div className={styles.identity}>
+              <div
+                className={`${styles.avatar} ${
+                  aiColor === 'w' ? styles.avatarRed : styles.avatarBlack
+                }`}
               >
-                <IconClose size={15} />
-              </button>
-            </div>
-          ) : null}
-
-          {checkBannerVisible && !status.over && !warningAlert ? (
-            <div className={styles.checkBanner} role="status" data-testid="check-banner">
-              <IconShieldAlert size={17} />
-              <span>CHIẾU TƯỚNG</span>
-            </div>
-          ) : null}
-
-          {revealBannerText && !status.over ? (
-            <div className={styles.revealToast} role="status" data-testid="reveal-toast">
-              {revealBannerText}
-            </div>
-          ) : null}
-
-          {hoveredPieceTooltip && !paused ? (
-            <div
-              className={styles.pieceTooltip}
-              style={{
-                left: `${hoveredPieceTooltip.clientX + 14}px`,
-                top: `${Math.max(12, hoveredPieceTooltip.clientY - 40)}px`,
-              }}
-              data-testid="piece-tooltip"
-            >
-              <strong>{hoveredPieceTooltip.label}</strong>
-              {hoveredPieceTooltip.sublabel ? <small>{hoveredPieceTooltip.sublabel}</small> : null}
-            </div>
-          ) : null}
-
-          {paused && !status.over ? (
-            <div className={styles.pauseOverlay} data-testid="pause-overlay">
-              <div className={styles.pauseBox}>
-                <div className={styles.pauseIcon}>
-                  <IconPause size={24} />
+                {aiColor === 'w' ? '帥' : '將'}
+              </div>
+              <div className={styles.meta}>
+                <div className={styles.nameRow}>
+                  <span className={styles.playerName}>
+                    AI Kỳ Đạo · {DIFFICULTY_LEVELS[difficulty].label}
+                  </span>
+                  <span className={styles.engineBadge} data-testid="engine-badge">
+                    {engineStatus.label}
+                  </span>
+                  {aiThinking ? (
+                    <span className={styles.thinkingBadge} data-testid="ai-thinking">
+                      <span className={styles.pulseDot} aria-hidden="true" />
+                      <span>Đang tính…</span>
+                    </span>
+                  ) : null}
                 </div>
-                <h3>Trận đấu đang tạm dừng</h3>
-                <p>Đồng hồ đã dừng lại. Nhấn Tiếp tục để trở lại ván cờ.</p>
+                <div className={styles.subRow}>
+                  {engineStatus.tier === 'pikafish-loading' &&
+                  engineStatus.netProgress !== null ? (
+                    <span className={styles.netProgress}>
+                      Nạp NNUE: {engineStatus.netProgress}%
+                    </span>
+                  ) : engineTelemetry ? (
+                    <span className={styles.telemetry}>
+                      Độ sâu {engineTelemetry.depth} · Điểm {evalText}
+                    </span>
+                  ) : (
+                    <span className={styles.telemetry}>{engineStatus.detail}</span>
+                  )}
+                  <CapturedStrip items={aiCaptures} />
+                </div>
+              </div>
+            </div>
+
+            <ClockDisplay color={aiColor} snapshot={clockSnapshot} isActive={isAiTurn} />
+          </header>
+
+          {/* Dominant Central 2.5D Board Viewport */}
+          <div className={styles.boardStage}>
+            <div className={styles.canvasHost} ref={boardHostRef} data-testid="board-3d-host" />
+
+            {warningAlert ? (
+              <div
+                key={warningAlert.id}
+                className={`${styles.warningPopup} ${
+                  warningAlert.severity === 'error'
+                    ? styles.warnError
+                    : warningAlert.severity === 'warning'
+                      ? styles.warnAmber
+                      : styles.warnInfo
+                }`}
+                role="alert"
+                data-testid="illegal-move-popup"
+              >
+                <span className={styles.warnIcon}>
+                  {warningAlert.severity === 'error' ? (
+                    <IconShieldAlert size={18} />
+                  ) : warningAlert.severity === 'warning' ? (
+                    <IconWarning size={18} />
+                  ) : (
+                    <IconInfo size={18} />
+                  )}
+                </span>
+                <div className={styles.warnContent}>
+                  <strong className={styles.warnTitle}>{warningAlert.title}</strong>
+                  <span className={styles.warnMessage}>{warningAlert.message}</span>
+                </div>
                 <button
                   type="button"
-                  className={`${btn.btn} ${btn.gold} ${btn.lg}`}
-                  onClick={togglePause}
-                  data-testid="resume-btn"
+                  className={styles.warnClose}
+                  onClick={dismissWarning}
+                  aria-label="Đóng thông báo"
                 >
-                  <IconPlay size={16} />
-                  <span>Tiếp tục ván đấu</span>
+                  <IconClose size={15} />
                 </button>
               </div>
-            </div>
-          ) : null}
-        </div>
+            ) : null}
 
-        {/* Player Plaque */}
-        <footer className={`${styles.playerBar} ${isPlayerTurn ? styles.barActive : ''}`}>
-          <div className={styles.identity}>
-            <div
-              className={`${styles.avatar} ${
-                playerColor === 'w' ? styles.avatarRed : styles.avatarBlack
-              }`}
-            >
-              {playerColor === 'w' ? '帥' : '將'}
-            </div>
-            <div className={styles.meta}>
-              <div className={styles.nameRow}>
-                <span className={styles.playerName}>
-                  Bạn ({playerColor === 'w' ? 'Quân Đỏ' : 'Quân Đen'})
-                </span>
-                {isPlayerTurn ? (
-                  <span className={styles.yourTurnBadge} data-testid="your-turn-badge">
-                    Lượt của bạn
-                  </span>
-                ) : null}
+            {checkBannerVisible && !status.over && !warningAlert ? (
+              <div className={styles.checkBanner} role="status" data-testid="check-banner">
+                <IconShieldAlert size={16} />
+                <span>CHIẾU TƯỚNG</span>
               </div>
-              <div className={styles.subRow}>
-                <CapturedStrip items={playerCaptures} />
+            ) : null}
+
+            {revealBannerText && !status.over ? (
+              <div className={styles.revealToast} role="status" data-testid="reveal-toast">
+                {revealBannerText}
               </div>
-            </div>
+            ) : null}
+
+            {hoveredPieceTooltip && !paused ? (
+              <div
+                className={styles.pieceTooltip}
+                style={{
+                  left: `${hoveredPieceTooltip.clientX + 14}px`,
+                  top: `${Math.max(12, hoveredPieceTooltip.clientY - 40)}px`,
+                }}
+                data-testid="piece-tooltip"
+              >
+                <strong>{hoveredPieceTooltip.label}</strong>
+                {hoveredPieceTooltip.sublabel ? <small>{hoveredPieceTooltip.sublabel}</small> : null}
+              </div>
+            ) : null}
+
+            {paused && !status.over ? (
+              <div className={styles.pauseOverlay} data-testid="pause-overlay">
+                <div className={styles.pauseBox}>
+                  <div className={styles.pauseIcon}>
+                    <IconPause size={22} />
+                  </div>
+                  <h3>Trận đấu đang tạm dừng</h3>
+                  <p>Đồng hồ đã dừng lại. Nhấn Tiếp tục để trở lại ván cờ.</p>
+                  <button
+                    type="button"
+                    className={`${btn.btn} ${btn.primary} ${btn.lg}`}
+                    onClick={togglePause}
+                    data-testid="resume-btn"
+                  >
+                    <IconPlay size={16} />
+                    <span>Tiếp tục ván đấu</span>
+                  </button>
+                </div>
+              </div>
+            ) : null}
           </div>
 
-          <ClockDisplay color={playerColor} snapshot={clockSnapshot} isActive={isPlayerTurn} />
-        </footer>
-      </section>
-
-      {/* Right Walnut & Ivory Game Console */}
-      <aside className={styles.sidebar}>
-        <div className={styles.sideHeader}>
-          <div className={styles.sideModeMeta}>
-            <div className={styles.sideMode}>
-              {mode === 'xiangqi' ? 'Cờ Tướng' : 'Cờ Úp'}
-            </div>
-            <div className={styles.sideSub}>
-              AI: {DIFFICULTY_LEVELS[difficulty].label}
-            </div>
-          </div>
-          <button
-            type="button"
-            className={`${btn.btn} ${btn.sm} ${btn.secondary}`}
-            onClick={() => {
-              if (status.over || moveHistory.length === 0) {
-                returnToMenu();
-              } else {
-                setConfirmModal('menu');
-              }
-            }}
-            data-testid="back-menu-btn"
+          {/* Player Plaque */}
+          <footer
+            className={`${styles.playerBar} ${styles.selfBar} ${isPlayerTurn ? styles.barActive : ''}`}
           >
-            <IconArrowLeft size={14} />
-            <span>Chọn chế độ</span>
-          </button>
-        </div>
+            <div className={styles.identity}>
+              <div
+                className={`${styles.avatar} ${
+                  playerColor === 'w' ? styles.avatarRed : styles.avatarBlack
+                }`}
+              >
+                {playerColor === 'w' ? '帥' : '將'}
+              </div>
+              <div className={styles.meta}>
+                <div className={styles.nameRow}>
+                  <span className={styles.playerName}>
+                    Bạn ({playerColor === 'w' ? 'Quân Đỏ' : 'Quân Đen'})
+                  </span>
+                  {isPlayerTurn ? (
+                    <span className={styles.yourTurnBadge} data-testid="your-turn-badge">
+                      Lượt của bạn
+                    </span>
+                  ) : null}
+                </div>
+                <div className={styles.subRow}>
+                  {playerCaptures.length > 0 ? (
+                    <CapturedStrip items={playerCaptures} />
+                  ) : (
+                    <span className={styles.telemetry}>
+                      {mode === 'xiangqi' ? 'Cờ Tướng chuẩn' : 'Cờ Úp Việt Nam'}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
 
-        <div className={styles.sideBody}>
-          <MoveHistory moves={moveHistory} />
+            <ClockDisplay color={playerColor} snapshot={clockSnapshot} isActive={isPlayerTurn} />
+          </footer>
+        </section>
 
-          <div className={styles.actionsGrid}>
+        {/* Backdrop for compact tablet/mobile slide-up drawers */}
+        {drawer !== 'none' ? (
+          <div
+            className={styles.drawerBackdrop}
+            onClick={closeDrawer}
+            aria-hidden="true"
+            data-testid="mobile-drawer-backdrop"
+          />
+        ) : null}
+
+        {/* Unified Controls Console: static right sidebar on desktop/tablet-landscape,
+            bottom thumb bar + drawers on tablet-portrait/smartphone */}
+        <aside className={styles.sidebar}>
+          <div className={styles.sideHeader}>
+            <div className={styles.sideModeMeta}>
+              <div className={styles.sideMode}>
+                {mode === 'xiangqi' ? 'Cờ Tướng' : 'Cờ Úp'}
+              </div>
+              <div className={styles.sideSub}>
+                AI: {DIFFICULTY_LEVELS[difficulty].label}
+              </div>
+            </div>
             <button
               type="button"
-              className={`${btn.btn} ${btn.primary} ${styles.actionBtn}`}
-              onClick={requestHint}
-              disabled={!isPlayerTurn || paused || aiThinking || isAnimating || hintLoading}
-              data-testid="hint-btn"
-            >
-              <IconHint size={15} />
-              <span>{hintLoading ? 'Đang tìm…' : 'Gợi ý'}</span>
-            </button>
-
-            <button
-              type="button"
-              className={`${btn.btn} ${btn.secondary} ${styles.actionBtn}`}
-              onClick={undoLastTurn}
-              disabled={!canUndo || paused || aiThinking || isAnimating || status.over}
-              title={undoBlockedReason ?? 'Quay lại trước lượt đi của bạn'}
-              data-testid="undo-btn"
-            >
-              <IconUndo size={15} />
-              <span>Đi lại</span>
-            </button>
-
-            <button
-              type="button"
-              className={`${btn.btn} ${btn.secondary} ${styles.actionBtn}`}
-              onClick={offerDraw}
-              disabled={status.over || paused || aiThinking || isAnimating}
-              data-testid="draw-btn"
-            >
-              <IconHandshake size={15} />
-              <span>Cầu hòa</span>
-            </button>
-
-            <button
-              type="button"
-              className={`${btn.btn} ${btn.secondary} ${styles.actionBtn}`}
-              onClick={togglePause}
-              disabled={status.over}
-              data-testid="pause-btn"
-            >
-              {paused ? <IconPlay size={15} /> : <IconPause size={15} />}
-              <span>{paused ? 'Tiếp tục' : 'Tạm dừng'}</span>
-            </button>
-
-            <button
-              type="button"
-              className={`${btn.btn} ${btn.secondary} ${styles.actionBtn}`}
+              className={`${btn.btn} ${btn.sm} ${btn.teal}`}
               onClick={() => {
+                closeDrawer();
                 if (status.over || moveHistory.length === 0) {
-                  restartMatch();
+                  returnToMenu();
                 } else {
-                  setConfirmModal('restart');
+                  setConfirmModal('menu');
                 }
               }}
-              data-testid="restart-btn"
+              data-testid="back-menu-btn"
             >
-              <IconRestart size={15} />
-              <span>Chơi lại</span>
-            </button>
-
-            <button
-              type="button"
-              className={`${btn.btn} ${btn.dangerSoft} ${styles.actionBtn}`}
-              onClick={() => setConfirmModal('resign')}
-              disabled={status.over}
-              data-testid="resign-btn"
-            >
-              <IconFlag size={15} />
-              <span>Đầu hàng</span>
+              <IconArrowLeft size={14} />
+              <span>Chọn chế độ</span>
             </button>
           </div>
 
-          <div className={styles.utilityRow}>
-            <button
-              type="button"
-              className={`${btn.btn} ${btn.sm} ${btn.secondary} ${styles.utilBtn}`}
-              onClick={toggleSound}
-              data-testid="sound-toggle-btn"
+          <div className={styles.sideBody}>
+            {/* Move History container: always visible on desktop, slide-up drawer on mobile/portrait */}
+            <div
+              className={`${styles.historySection} ${
+                drawer === 'history' ? styles.sheetOpen : ''
+              }`}
             >
-              {settings.soundEnabled ? <IconVolumeOn size={14} /> : <IconVolumeOff size={14} />}
-              <span>{settings.soundEnabled ? 'Âm thanh: Bật' : 'Âm thanh: Tắt'}</span>
-            </button>
-            <button
-              type="button"
-              className={`${btn.btn} ${btn.sm} ${btn.secondary} ${styles.utilBtn}`}
-              onClick={toggleCameraAngle}
-              data-testid="camera-toggle-btn"
+              <div className={styles.sheetHeader}>
+                <span>Lịch sử nước đi</span>
+                <button
+                  type="button"
+                  className={styles.sheetClose}
+                  onClick={closeDrawer}
+                  aria-label="Đóng lịch sử"
+                >
+                  <IconClose size={16} />
+                </button>
+              </div>
+              <MoveHistory moves={moveHistory} />
+            </div>
+
+            {/* Secondary & utility actions: part of desktop panel, slide-up sheet on mobile */}
+            <div
+              className={`${styles.secondarySheet} ${
+                drawer === 'more' ? styles.sheetOpen : ''
+              }`}
             >
-              <IconCamera size={14} />
-              <span>{settings.cameraAngle === 'classic-3d' ? 'Góc nhìn: 2.5D' : 'Góc nhìn: Phẳng'}</span>
-            </button>
-            <button
-              type="button"
-              className={`${btn.btn} ${btn.sm} ${btn.secondary} ${styles.utilBtn}`}
-              onClick={() => setSettingsOpen(true)}
-              data-testid="game-settings-btn"
-            >
-              <IconSettings size={14} />
-              <span>Cài đặt</span>
-            </button>
-            <button
-              type="button"
-              className={`${btn.btn} ${btn.sm} ${btn.secondary} ${styles.utilBtn}`}
-              onClick={() => setRulesOpen(true)}
-              data-testid="game-rules-btn"
-            >
-              <IconBook size={14} />
-              <span>Luật chơi</span>
-            </button>
+              <div className={styles.sheetHeader}>
+                <span>Tùy chọn trận đấu</span>
+                <button
+                  type="button"
+                  className={styles.sheetClose}
+                  onClick={closeDrawer}
+                  aria-label="Đóng tùy chọn"
+                >
+                  <IconClose size={16} />
+                </button>
+              </div>
+
+              <div className={styles.secondaryActions}>
+                <button
+                  type="button"
+                  className={`${btn.btn} ${btn.secondary} ${styles.actionBtn}`}
+                  onClick={() => {
+                    closeDrawer();
+                    offerDraw();
+                  }}
+                  disabled={status.over || paused || aiThinking || isAnimating}
+                  data-testid="draw-btn"
+                >
+                  <IconHandshake size={15} />
+                  <span>Cầu hòa</span>
+                </button>
+
+                <button
+                  type="button"
+                  className={`${btn.btn} ${btn.secondary} ${styles.actionBtn}`}
+                  onClick={() => {
+                    closeDrawer();
+                    if (status.over || moveHistory.length === 0) {
+                      restartMatch();
+                    } else {
+                      setConfirmModal('restart');
+                    }
+                  }}
+                  data-testid="restart-btn"
+                >
+                  <IconRestart size={15} />
+                  <span>Chơi lại</span>
+                </button>
+
+                <button
+                  type="button"
+                  className={`${btn.btn} ${btn.dangerSoft} ${styles.actionBtn} ${styles.resignSpan}`}
+                  onClick={() => {
+                    closeDrawer();
+                    setConfirmModal('resign');
+                  }}
+                  disabled={status.over}
+                  data-testid="resign-btn"
+                >
+                  <IconFlag size={15} />
+                  <span>Đầu hàng</span>
+                </button>
+              </div>
+
+              <div className={styles.utilityRow}>
+                <button
+                  type="button"
+                  className={`${btn.btn} ${btn.sm} ${btn.secondary} ${styles.utilBtn}`}
+                  onClick={toggleSound}
+                  data-testid="sound-toggle-btn"
+                >
+                  {settings.soundEnabled ? <IconVolumeOn size={14} /> : <IconVolumeOff size={14} />}
+                  <span>{settings.soundEnabled ? 'Âm thanh: Bật' : 'Âm thanh: Tắt'}</span>
+                </button>
+                <button
+                  type="button"
+                  className={`${btn.btn} ${btn.sm} ${btn.secondary} ${styles.utilBtn}`}
+                  onClick={toggleCameraAngle}
+                  data-testid="camera-toggle-btn"
+                >
+                  <IconCamera size={14} />
+                  <span>{settings.cameraAngle === 'classic-3d' ? 'Góc nhìn: 2.5D' : 'Góc nhìn: Phẳng'}</span>
+                </button>
+                <button
+                  type="button"
+                  className={`${btn.btn} ${btn.sm} ${btn.secondary} ${styles.utilBtn}`}
+                  onClick={() => {
+                    closeDrawer();
+                    setSettingsOpen(true);
+                  }}
+                  data-testid="game-settings-btn"
+                >
+                  <IconSettings size={14} />
+                  <span>Cài đặt</span>
+                </button>
+                <button
+                  type="button"
+                  className={`${btn.btn} ${btn.sm} ${btn.secondary} ${styles.utilBtn}`}
+                  onClick={() => {
+                    closeDrawer();
+                    setRulesOpen(true);
+                  }}
+                  data-testid="game-rules-btn"
+                >
+                  <IconBook size={14} />
+                  <span>Luật chơi</span>
+                </button>
+              </div>
+
+              <button
+                type="button"
+                className={`${btn.btn} ${btn.secondary} ${styles.mobileBackBtn}`}
+                onClick={() => {
+                  closeDrawer();
+                  if (status.over || moveHistory.length === 0) {
+                    returnToMenu();
+                  } else {
+                    setConfirmModal('menu');
+                  }
+                }}
+              >
+                <IconArrowLeft size={15} />
+                <span>Về màn hình chọn chế độ</span>
+              </button>
+            </div>
+
+            {/* Primary Dock: top action buttons on desktop, thumb bottom bar on mobile/portrait */}
+            <div className={styles.primaryDock}>
+              <button
+                type="button"
+                className={`${btn.btn} ${btn.primary} ${styles.actionBtn}`}
+                onClick={requestHint}
+                disabled={!isPlayerTurn || paused || aiThinking || isAnimating || hintLoading}
+                data-testid="hint-btn"
+              >
+                <IconHint size={15} />
+                <span>{hintLoading ? 'Tìm…' : 'Gợi ý'}</span>
+              </button>
+
+              <button
+                type="button"
+                className={`${btn.btn} ${btn.secondary} ${styles.actionBtn}`}
+                onClick={undoLastTurn}
+                disabled={!canUndo || paused || aiThinking || isAnimating || status.over}
+                title={undoBlockedReason ?? 'Quay lại trước lượt đi của bạn'}
+                data-testid="undo-btn"
+              >
+                <IconUndo size={15} />
+                <span>Đi lại</span>
+              </button>
+
+              <button
+                type="button"
+                className={`${btn.btn} ${btn.secondary} ${styles.actionBtn}`}
+                onClick={togglePause}
+                disabled={status.over}
+                data-testid="pause-btn"
+              >
+                {paused ? <IconPlay size={15} /> : <IconPause size={15} />}
+                <span>{paused ? 'Tiếp tục' : 'Tạm dừng'}</span>
+              </button>
+
+              <button
+                type="button"
+                className={`${btn.btn} ${btn.secondary} ${styles.mobileOnlyBtn} ${
+                  drawer === 'history' ? styles.mobileBtnActive : ''
+                }`}
+                onClick={() => setDrawer((d) => (d === 'history' ? 'none' : 'history'))}
+                data-testid="mobile-history-btn"
+              >
+                <IconList size={15} />
+                <span>Lịch sử</span>
+              </button>
+
+              <button
+                type="button"
+                className={`${btn.btn} ${btn.secondary} ${styles.mobileOnlyBtn} ${
+                  drawer === 'more' ? styles.mobileBtnActive : ''
+                }`}
+                onClick={() => setDrawer((d) => (d === 'more' ? 'none' : 'more'))}
+                data-testid="mobile-more-btn"
+              >
+                <IconMore size={15} />
+                <span>Thêm</span>
+              </button>
+            </div>
           </div>
-        </div>
-      </aside>
+        </aside>
+      </div>
     </div>
   );
 }

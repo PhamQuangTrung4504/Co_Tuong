@@ -2,11 +2,10 @@
   display: flex;
   flex-direction: column;
   flex: 1;
-  min-height: 120px;
-  border: 2px solid var(--border-ivory);
-  border-radius: var(--radius-md);
-  background: #fffaf0;
-  box-shadow: inset 0 2px 6px rgba(83, 55, 31, 0.08);
+  min-height: 110px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: #fdfbf7;
   overflow: hidden;
 }
 
@@ -14,27 +13,27 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0.44rem 0.72rem;
-  background: var(--surface-ivory-warm);
-  border-bottom: 1.5px solid var(--border-ivory);
-  font-size: 0.78rem;
-  font-weight: 800;
+  padding: 0.48rem 0.72rem;
+  background: var(--surface-parchment);
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 0.82rem;
+  font-weight: 700;
   color: var(--text-ink);
 }
 
 .count {
-  font-weight: 700;
-  color: var(--accent-jade-dark);
+  font-weight: 600;
+  color: var(--accent-jade);
   background: var(--accent-jade-soft);
-  padding: 0.08rem 0.48rem;
+  padding: 0.1rem 0.5rem;
   border-radius: 999px;
-  font-size: 0.72rem;
+  font-size: 0.75rem;
 }
 
 .scrollArea {
   flex: 1;
   overflow-y: auto;
-  padding: 0.24rem 0.36rem;
+  padding: 0.25rem 0.35rem;
 }
 
 .scrollArea::-webkit-scrollbar {
@@ -42,44 +41,43 @@
 }
 
 .scrollArea::-webkit-scrollbar-thumb {
-  background: #c7b084;
+  background: rgba(83, 96, 91, 0.3);
   border-radius: 999px;
 }
 
 .empty {
-  padding: 1.2rem 0.6rem;
+  padding: 1.4rem 0.6rem;
   text-align: center;
-  color: var(--text-ink-muted);
-  font-size: 0.82rem;
-  font-weight: 500;
+  color: var(--text-muted);
+  font-size: 0.84rem;
 }
 
 .table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.82rem;
+  font-size: 0.86rem;
 }
 
 .row:nth-child(even) {
-  background: rgba(235, 217, 178, 0.34);
+  background: rgba(233, 224, 204, 0.32);
 }
 
 .num {
-  width: 2rem;
-  padding: 0.25rem 0.34rem;
-  color: var(--text-ink-muted);
+  width: 2.1rem;
+  padding: 0.28rem 0.36rem;
+  color: var(--text-muted);
   font-family: var(--font-mono);
-  font-size: 0.74rem;
+  font-size: 0.76rem;
   text-align: right;
 }
 
 .cell {
-  padding: 0.25rem 0.38rem;
+  padding: 0.24rem 0.34rem;
   font-weight: 600;
 }
 
 .redMove {
-  color: #b82920;
+  color: var(--accent-vermilion);
 }
 
 .blackMove {
@@ -87,8 +85,15 @@
 }
 
 .checkMove {
-  color: #b82920;
-  font-weight: 800;
+  color: var(--accent-vermilion);
+  font-weight: 700;
   text-decoration: underline;
-  text-decoration-color: rgba(184, 41, 32, 0.45);
+  text-decoration-color: rgba(184, 48, 37, 0.45);
+}
+
+.latestMove {
+  display: inline-block;
+  padding: 0.06rem 0.36rem;
+  border-radius: 4px;
+  background: rgba(36, 115, 87, 0.13);
 }
