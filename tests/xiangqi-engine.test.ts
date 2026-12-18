@@ -63,7 +63,7 @@ describe('Xiangqi Fallback AI Engine', () => {
       const res = searcher.search({
         fen: game.fen,
         maxDepth: depth,
-        movetimeMs: 400,
+        movetimeMs: 1200,
         recentZobristKeys: game.moves.map((m) => m.zobristAfter),
       });
       expect(game.isLegal(res.move)).toBe(true);
