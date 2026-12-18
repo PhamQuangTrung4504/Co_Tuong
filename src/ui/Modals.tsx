@@ -294,23 +294,33 @@ export function Modals() {
                   </select>
                 </label>
 
-                <label className={styles.checkRow}>
-                  <input
-                    type="checkbox"
-                    checked={settings.soundEnabled}
-                    onChange={(e) => updateSettings({ soundEnabled: e.target.checked })}
-                  />
-                  <span>Bật âm thanh gõ quân gỗ &amp; cảnh báo giờ</span>
-                </label>
+                <div className={styles.togglesPanel}>
+                  <label className={styles.checkRow}>
+                    <span>Bật âm thanh gõ quân gỗ &amp; cảnh báo giờ</span>
+                    <span className={styles.switchWrap}>
+                      <input
+                        type="checkbox"
+                        className={styles.switchInput}
+                        checked={settings.soundEnabled}
+                        onChange={(e) => updateSettings({ soundEnabled: e.target.checked })}
+                      />
+                      <span className={styles.switchTrack} aria-hidden="true" />
+                    </span>
+                  </label>
 
-                <label className={styles.checkRow}>
-                  <input
-                    type="checkbox"
-                    checked={settings.reducedMotion}
-                    onChange={(e) => updateSettings({ reducedMotion: e.target.checked })}
-                  />
-                  <span>Giảm hiệu ứng chuyển động (Reduced Motion)</span>
-                </label>
+                  <label className={styles.checkRow}>
+                    <span>Giảm hiệu ứng chuyển động (Reduced Motion)</span>
+                    <span className={styles.switchWrap}>
+                      <input
+                        type="checkbox"
+                        className={styles.switchInput}
+                        checked={settings.reducedMotion}
+                        onChange={(e) => updateSettings({ reducedMotion: e.target.checked })}
+                      />
+                      <span className={styles.switchTrack} aria-hidden="true" />
+                    </span>
+                  </label>
+                </div>
               </div>
 
               <div className={styles.footer}>

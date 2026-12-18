@@ -249,18 +249,6 @@ export function createBoardSurfaceTexture(): THREE.CanvasTexture {
   ctx.fillText('漢 界', gx(6), riverY);
   ctx.restore();
 
-  // File coordinates along outer edges
-  ctx.save();
-  ctx.fillStyle = 'rgba(58, 33, 15, 0.72)';
-  ctx.font = '700 25px "Be Vietnam Pro", system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  for (let f = 0; f < 9; f++) {
-    ctx.fillText(String(f + 1), gx(f), gy(0) - 48);
-    ctx.fillText(String(9 - f), gx(f), gy(9) + 48);
-  }
-  ctx.restore();
-
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 8;

@@ -36,11 +36,13 @@ button:disabled {
 
 select {
   font: inherit;
+  font-weight: 600;
   color: var(--text-ink);
-  background: var(--surface-ivory-light);
+  background: linear-gradient(180deg, #fffdf7 0%, #f1e2c1 100%);
   border: 2px solid var(--border-ivory);
   border-radius: var(--radius-sm);
-  padding: 0.45rem 0.72rem;
+  padding: 0.48rem 0.74rem;
+  box-shadow: 0 2px 0 #c6ac7a;
 }
 
 select:focus-visible,

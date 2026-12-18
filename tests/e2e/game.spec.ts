@@ -59,10 +59,10 @@ test.describe('Kỳ Đạo 2.5D Upgrade — Full E2E, Warnings, Rules & Multi-Vi
     // 2. Navigate Mode Select -> Match Setup -> Verify defaults (Thách đấu & 15m_1m)
     await page.getByTestId('start-xiangqi').click();
     await expect(page.getByTestId('match-setup-screen')).toBeVisible();
-    await expect(page.getByTestId('setup-difficulty-select')).toHaveValue('master');
-    await expect(page.getByTestId('setup-time-select')).toHaveValue('15m_1m');
+    await expect(page.getByTestId('setup-difficulty-master')).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByTestId('setup-time-15m_1m')).toHaveAttribute('aria-checked', 'true');
     // Select medium for quick deterministic E2E AI responses
-    await page.getByTestId('setup-difficulty-select').selectOption('medium');
+    await page.getByTestId('setup-difficulty-medium').click();
     await page.getByTestId('start-match-btn').click();
 
     await expect(page.getByTestId('game-screen')).toBeVisible();
@@ -70,19 +70,42 @@ test.describe('Kỳ Đạo 2.5D Upgrade — Full E2E, Warnings, Rules & Multi-Vi
     await expect(page.getByTestId('clock-total-w')).toHaveText(/^(15:00|14:5\d)$/);
     await expect(page.getByTestId('clock-turn-w')).toHaveText(/^(01:00|00:5\d)$/);
 
-    // 3. Verify zero vertical overflow across desktop viewports: 1366x768, 1440x900, 1920x1080
+    // 3. Verify zero vertical overflow & unclipped corner pieces across all 4 desktop viewports
     for (const vp of [
       { width: 1366, height: 768 },
+      { width: 1600, height: 900 },
       { width: 1920, height: 1080 },
       { width: 1440, height: 900 },
     ]) {
       await page.setViewportSize(vp);
-      await page.waitForTimeout(100);
-      const overflow = await page.evaluate(() => ({
-        scrollH: document.documentElement.scrollHeight,
-        innerH: window.innerHeight,
-      }));
-      expect(overflow.scrollH).toBeLessThanOrEqual(overflow.innerH + 2);
+      await page.waitForTimeout(120);
+      const metrics = await page.evaluate(() => {
+        const host = document.querySelector('[data-testid="board-3d-host"]');
+        const rect = host?.getBoundingClientRect();
+        const corners = [
+          window.__KYDAO_TEST__?.getSquareClientPos(0, 0),
+          window.__KYDAO_TEST__?.getSquareClientPos(8, 0),
+          window.__KYDAO_TEST__?.getSquareClientPos(0, 9),
+          window.__KYDAO_TEST__?.getSquareClientPos(8, 9),
+        ];
+        return {
+          scrollH: document.documentElement.scrollHeight,
+          innerH: window.innerHeight,
+          rect: rect
+            ? { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom }
+            : null,
+          corners,
+        };
+      });
+      expect(metrics.scrollH).toBeLessThanOrEqual(metrics.innerH + 2);
+      expect(metrics.rect).not.toBeNull();
+      for (const c of metrics.corners) {
+        expect(c).not.toBeNull();
+        expect(c!.x).toBeGreaterThanOrEqual(metrics.rect!.left + 16);
+        expect(c!.x).toBeLessThanOrEqual(metrics.rect!.right - 16);
+        expect(c!.y).toBeGreaterThanOrEqual(metrics.rect!.top + 16);
+        expect(c!.y).toBeLessThanOrEqual(metrics.rect!.bottom - 16);
+      }
     }
 
     // 4. Wait for Pikafish NNUE WASM ready
@@ -193,7 +216,7 @@ test.describe('Kỳ Đạo 2.5D Upgrade — Full E2E, Warnings, Rules & Multi-Vi
     // 8. Test Banqi (Cờ Úp) via 2-step setup
     await page.getByTestId('start-banqi').click();
     await expect(page.getByTestId('match-setup-screen')).toBeVisible();
-    await page.getByTestId('setup-difficulty-select').selectOption('easy');
+    await page.getByTestId('setup-difficulty-easy').click();
     await page.getByTestId('start-match-btn').click();
     await expect(page.getByTestId('engine-badge')).toContainText('Banqi Belief AI');
 

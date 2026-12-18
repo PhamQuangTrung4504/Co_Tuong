@@ -166,20 +166,78 @@
   color: var(--text-ink);
 }
 
+.togglesPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.52rem;
+  padding: 0.7rem 0.85rem;
+  border-radius: var(--radius-md);
+  background: var(--surface-ivory-warm);
+  border: 1.5px solid var(--border-ivory);
+}
+
 .checkRow {
   display: flex;
   align-items: center;
-  gap: 0.58rem;
+  justify-content: space-between;
+  gap: 0.75rem;
   font-size: 0.88rem;
   font-weight: 600;
   color: var(--text-ink);
   cursor: pointer;
 }
 
-.checkRow input {
+.switchWrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.switchInput {
+  position: absolute;
+  opacity: 0;
+  width: 44px;
+  height: 24px;
+  margin: 0;
+  cursor: pointer;
+}
+
+.switchTrack {
+  width: 44px;
+  height: 24px;
+  border-radius: 999px;
+  background: #b9a47e;
+  border: 1.5px solid #86714d;
+  position: relative;
+  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+
+.switchTrack::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
   width: 17px;
   height: 17px;
-  accent-color: var(--accent-jade);
+  border-radius: 50%;
+  background: #fffdf8;
+  box-shadow: 0 2px 3px rgba(0, 0, 0, 0.28);
+  transition: transform var(--dur-fast) var(--ease-spring);
+}
+
+.switchInput:checked + .switchTrack {
+  background: var(--accent-jade);
+  border-color: var(--accent-jade-dark);
+}
+
+.switchInput:checked + .switchTrack::after {
+  transform: translateX(20px);
+}
+
+.switchInput:focus-visible + .switchTrack {
+  outline: 2px solid var(--accent-gold);
+  outline-offset: 2px;
 }
 
 .footer {

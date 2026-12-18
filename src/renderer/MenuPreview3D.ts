@@ -71,9 +71,9 @@ export class MenuPreview3D {
 
     const width = Math.max(1, container.clientWidth);
     const height = Math.max(1, container.clientHeight);
-    this.camera = new THREE.PerspectiveCamera(31, width / height, 0.1, 60);
-    this.camera.position.set(0, 9.6, 5.2);
-    this.camera.lookAt(0, -0.1, 0.2);
+    this.camera = new THREE.PerspectiveCamera(32, width / height, 0.1, 60);
+    this.camera.position.set(0, 13.8, 7.9);
+    this.camera.lookAt(0, -0.05, 0.1);
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -120,8 +120,26 @@ export class MenuPreview3D {
     board.receiveShadow = true;
     this.root.add(board);
 
-    this.geos.push(baseGeo, frameGeo, boardGeo);
-    this.mats.push(baseMat, frameMat, boardMat);
+    const trimMat = new THREE.MeshStandardMaterial({
+      color: 0xd9a844,
+      roughness: 0.34,
+      metalness: 0.68,
+    });
+    const trimNSGeo = new THREE.BoxGeometry(9.78, 0.02, 0.09);
+    const trimEWGeo = new THREE.BoxGeometry(0.09, 0.02, 10.6);
+    for (const [g, x, z] of [
+      [trimNSGeo, 0, -5.345],
+      [trimNSGeo, 0, 5.345],
+      [trimEWGeo, -4.845, 0],
+      [trimEWGeo, 4.845, 0],
+    ] as const) {
+      const m = new THREE.Mesh(g, trimMat);
+      m.position.set(x, -0.002, z);
+      this.root.add(m);
+    }
+
+    this.geos.push(baseGeo, frameGeo, boardGeo, trimNSGeo, trimEWGeo);
+    this.mats.push(baseMat, frameMat, boardMat, trimMat);
 
     const defs = mode === 'xiangqi' ? XIANGQI_SHOWCASE : BANQI_SHOWCASE;
     defs.forEach((d, i) => {
