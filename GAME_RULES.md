@@ -22,8 +22,9 @@ Tuân thủ luật thi đấu Cờ Tướng tiêu chuẩn và quy tắc Á Châu
 - **Kết thúc ván đấu:**
   - **Chiếu bí:** Bị chiếu và không còn nước đi hợp lệ → **Thua**.
   - **Hết nước đi (Stalemate):** Không bị chiếu nhưng không còn nước đi hợp lệ → **Thua** (theo luật Cờ Tướng, khác với Cờ Vua).
-  - **Lặp nước (Repetition):** Khi cùng một thế cờ và lượt đi lặp lại **3 lần**:
-    - Theo chế độ mặc định **Luật Á Châu (`asian-rules`)**: bên **chiếu dai** liên hoàn toàn bộ chu kỳ bị xử **thua**; bên **đuổi quân** liên hoàn một quân không được bảo vệ (hoặc quân có giá trị cao hơn) mà đối phương không phạm lỗi tương tự bị xử **thua**. Các trường hợp lặp trung lập (nhất cách nhất chiếu đổi bên cân bằng hoặc đổi nước trung lập) xử **hòa**.
+  - **Cầu hòa (`agreed-draw`):** Người chơi có thể đề nghị hòa sau tối thiểu 16 nửa nước; AI chấp thuận khi thế cờ cân bằng hoặc AI không có ưu thế thắng.
+  - **Lặp nước (Repetition — chính sách xử lý trực tuyến):** Khi cùng một thế cờ và lượt đi lặp lại **3 lần**:
+    - Theo chế độ mặc định **Luật Á Châu trực tuyến (`asian-rules`)**: bên **chiếu dai** liên hoàn toàn bộ chu kỳ bị xử **thua**; bên **đuổi quân** liên hoàn một quân không được bảo vệ (hoặc quân có giá trị cao hơn) mà đối phương không phạm lỗi tương tự bị xử **thua**. Các trường hợp hai bên cùng vi phạm hoặc lặp trung lập xử **hòa**. (Lưu ý: đây là bộ quy tắc tự động phổ biến của nền tảng cờ tướng trực tuyến, không tuyên bố thay thế toàn bộ trọng tài thủ công WXF 2018 cho các tình huống đổi quân đa phức tạp).
     - Theo chế độ tùy chọn **Lặp 3 lần xử hòa (`draw-on-repetition`)**: mọi thế lặp 3 lần xử **hòa**.
   - **Luật 60 nước (`sixty-move`):** 120 nửa nước liên tiếp không có quân nào bị ăn → **Hòa**.
   - **Không đủ quân công sát (`insufficient`):** Cả hai bên chỉ còn Tướng, Sĩ, Tượng → **Hòa**.

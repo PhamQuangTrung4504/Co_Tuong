@@ -55,11 +55,11 @@ Cờ Úp không thể dùng máy móc engine Cờ Tướng thông thường vì 
 
 Đo trực tiếp trên bản build production (`vite preview`, `1440×900`, `tests/e2e/game.spec.ts`):
 
-- **Thời gian nạp Pikafish WASM + `pikafish-w256.nnue` (12.6 MB):** `2,575 ms` (từ lúc mở trang đến trạng thái `pikafish-wasm` sẵn sàng)
-- **Tốc độ khung hình khi di chuyển quân 3D + AI tính toán (38 frames đo liên tiếp):**
-  - `avgFrameMs`: `19.74 ms`
+- **Thời gian nạp Pikafish WASM + `pikafish-w256.nnue` (12.6 MB):** `1,530 ms` (từ lúc mở trang đến trạng thái `pikafish-wasm` sẵn sàng)
+- **Tốc độ khung hình khi di chuyển quân 2.5D + AI tính toán (35 frames đo liên tiếp):**
+  - `avgFrameMs`: `19.05 ms`
   - `p95FrameMs`: `16.67 ms` (đạt chuẩn 60 Hz trong khung hình ổn định)
-  - `avgFps`: `50.7 FPS`
+  - `avgFps`: `52.5 FPS`
 - **Tự đấu kiểm thử logic & thời gian tìm kiếm (`Vitest`):**
-  - Fallback Xiangqi AI (30 nước tự đấu, depth 2–3): `672 ms` toàn bộ 30 nước, 100% hợp lệ.
-  - Banqi Belief AI (24 nước tự đấu, depth 2): `7,313 ms` toàn bộ 24 nước, 100% hợp lệ.
+  - Fallback Xiangqi AI (30 nước tự đấu, depth 2–3): `320 ms` cho toàn bộ bộ test (4 test cases)
+  - Banqi Belief AI (24 nước tự đấu, depth 2): `6,263 ms` toàn bộ 24 nước, 100% hợp lệ.

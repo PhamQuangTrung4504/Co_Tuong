@@ -4,23 +4,27 @@ declare global {
   interface Window {
     __KYDAO_TEST__?: {
       getSquareClientPos: (file: number, rank: number) => { x: number; y: number } | null;
+      attemptMoveUcci: (ucci: string) => void;
       getPublicState: () => {
         screen: string;
         mode: 'xiangqi' | 'banqi';
         turn: 'w' | 'b';
         aiThinking: boolean;
+        isAnimating: boolean;
         moveCount: number;
         engineTier: string;
         over: boolean;
         inCheck: boolean;
+        checkingCount: number;
         canUndo: boolean;
+        warningTitle: string | null;
       };
     };
   }
 }
 
-test.describe('Kỳ Đạo E2E, Pikafish WASM & Performance Verification', () => {
-  test('renders Mode Select, verifies COOP/COEP + Pikafish WASM, plays Xiangqi & Banqi, and measures FPS', async ({
+test.describe('Kỳ Đạo 2.5D Upgrade — Full E2E, Warnings, Rules & Multi-Viewport QA', () => {
+  test('verifies 2-step setup, 12-section rules, illegal move popup, Pikafish WASM, resume, Banqi, and 1366/1440/1920/mobile layouts', async ({
     page,
   }) => {
     const pageErrors: string[] = [];
@@ -35,32 +39,53 @@ test.describe('Kỳ Đạo E2E, Pikafish WASM & Performance Verification', () =>
 
     const loadStart = Date.now();
     await page.goto('./');
-    await expect(page.getByRole('heading', { name: 'KỲ ĐẠO' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Kỳ Đạo' })).toBeVisible();
     await expect(page.getByTestId('mode-card-xiangqi')).toBeVisible();
     await expect(page.getByTestId('mode-card-banqi')).toBeVisible();
-
-    // Verify both 3D preview canvases mounted
     await expect(page.locator('canvas')).toHaveCount(2);
 
-    // Verify cross-origin isolation is active under preview headers
     const isolated = await page.evaluate(() => window.crossOriginIsolated);
     expect(isolated).toBe(true);
 
-    // Start Xiangqi match
+    // 1. Verify 12-section Rules Modal
+    await page.getByTestId('open-rules-btn').click();
+    await expect(page.getByTestId('rules-modal')).toBeVisible();
+    await expect(page.getByRole('button', { name: '4. Chiếu tướng' })).toBeVisible();
+    await expect(page.getByRole('button', { name: '12. Điều khiển & Bản quyền' })).toBeVisible();
+    await page.getByRole('button', { name: '4. Chiếu tướng' }).click();
+    await expect(page.getByRole('heading', { name: '4. Chiếu tướng' })).toBeVisible();
+    await page.getByTestId('rules-close-btn').click();
+
+    // 2. Navigate Mode Select -> Match Setup -> Verify defaults (Thách đấu & 15m_1m)
     await page.getByTestId('start-xiangqi').click();
+    await expect(page.getByTestId('match-setup-screen')).toBeVisible();
+    await expect(page.getByTestId('setup-difficulty-select')).toHaveValue('master');
+    await expect(page.getByTestId('setup-time-select')).toHaveValue('15m_1m');
+    // Select medium for quick deterministic E2E AI responses
+    await page.getByTestId('setup-difficulty-select').selectOption('medium');
+    await page.getByTestId('start-match-btn').click();
+
     await expect(page.getByTestId('game-screen')).toBeVisible();
     await expect(page.getByTestId('clock-total-b')).toHaveText('15:00');
     await expect(page.getByTestId('clock-total-w')).toHaveText(/^(15:00|14:5\d)$/);
     await expect(page.getByTestId('clock-turn-w')).toHaveText(/^(01:00|00:5\d)$/);
 
-    // Verify desktop zero-scroll requirement
-    const desktopOverflow = await page.evaluate(() => ({
-      scrollH: document.documentElement.scrollHeight,
-      innerH: window.innerHeight,
-    }));
-    expect(desktopOverflow.scrollH).toBeLessThanOrEqual(desktopOverflow.innerH + 2);
+    // 3. Verify zero vertical overflow across desktop viewports: 1366x768, 1440x900, 1920x1080
+    for (const vp of [
+      { width: 1366, height: 768 },
+      { width: 1920, height: 1080 },
+      { width: 1440, height: 900 },
+    ]) {
+      await page.setViewportSize(vp);
+      await page.waitForTimeout(100);
+      const overflow = await page.evaluate(() => ({
+        scrollH: document.documentElement.scrollHeight,
+        innerH: window.innerHeight,
+      }));
+      expect(overflow.scrollH).toBeLessThanOrEqual(overflow.innerH + 2);
+    }
 
-    // Wait for Pikafish NNUE WASM to finish loading (12.6 MB local fetch)
+    // 4. Wait for Pikafish NNUE WASM ready
     await page.waitForFunction(
       () => window.__KYDAO_TEST__?.getPublicState().engineTier === 'pikafish-wasm',
       null,
@@ -69,7 +94,28 @@ test.describe('Kỳ Đạo E2E, Pikafish WASM & Performance Verification', () =>
     const pikafishReadyMs = Date.now() - loadStart;
     await expect(page.getByTestId('engine-badge')).toContainText('Pikafish NNUE WASM');
 
-    // Start rAF frame-time measurement during move animation + Pikafish AI search
+    // 5. Verify Vietnamese hover tooltip & Illegal move warning popup
+    const cannonPos = await page.evaluate(() => window.__KYDAO_TEST__?.getSquareClientPos(7, 2));
+    const invalidTargetPos = await page.evaluate(() =>
+      window.__KYDAO_TEST__?.getSquareClientPos(6, 4),
+    );
+    expect(cannonPos).not.toBeNull();
+    expect(invalidTargetPos).not.toBeNull();
+
+    await page.mouse.move(cannonPos!.x, cannonPos!.y);
+    await expect(page.getByTestId('piece-tooltip')).toContainText('Pháo (Đỏ)');
+
+    // Click Cannon then click illegal diagonal square -> popup appears, moveCount stays 0
+    await page.mouse.click(cannonPos!.x, cannonPos!.y);
+    await page.waitForTimeout(80);
+    await page.mouse.click(invalidTargetPos!.x, invalidTargetPos!.y);
+    await expect(page.getByTestId('illegal-move-popup')).toBeVisible();
+    await expect(page.getByTestId('illegal-move-popup')).toContainText('Pháo chỉ được đi');
+    const stateAfterIllegal = await page.evaluate(() => window.__KYDAO_TEST__?.getPublicState());
+    expect(stateAfterIllegal?.moveCount).toBe(0);
+    expect(stateAfterIllegal?.turn).toBe('w');
+
+    // 6. Measure rAF FPS during real legal move + Pikafish AI reply
     await page.evaluate(() => {
       const samples: number[] = [];
       let last = performance.now();
@@ -86,98 +132,92 @@ test.describe('Kỳ Đạo E2E, Pikafish WASM & Performance Verification', () =>
       requestAnimationFrame(step);
     });
 
-    // Click Red's right Cannon (file 7, rank 2 -> file 4, rank 2: Pháo 2 bình 5)
-    const fromPos = await page.evaluate(() => window.__KYDAO_TEST__?.getSquareClientPos(7, 2));
-    const toPos = await page.evaluate(() => window.__KYDAO_TEST__?.getSquareClientPos(4, 2));
-    expect(fromPos).not.toBeNull();
-    expect(toPos).not.toBeNull();
+    const targetPos = await page.evaluate(() => window.__KYDAO_TEST__?.getSquareClientPos(4, 2));
+    expect(targetPos).not.toBeNull();
+    // Cannon at (7,2) remains selected after invalid move warning -> click legal target (4,2) directly
+    await page.mouse.click(targetPos!.x, targetPos!.y);
 
-    await page.mouse.click(fromPos!.x, fromPos!.y);
-    await page.waitForTimeout(80);
-    await page.mouse.click(toPos!.x, toPos!.y);
-
-    // Wait for Pikafish AI to respond (2 total half-moves) and finish move animation
     await page.waitForFunction(
       () => {
         const s = window.__KYDAO_TEST__?.getPublicState();
-        return s && s.moveCount === 2 && !s.aiThinking && s.turn === 'w';
+        return s && s.moveCount === 2 && !s.aiThinking && !s.isAnimating && s.turn === 'w';
       },
       null,
       { timeout: 15_000 },
     );
-    await page.waitForTimeout(450);
+    await page.waitForTimeout(400);
 
-    const frameDurations = await page.evaluate(() => {
-      return (window as unknown as { __perfStop?: () => number[] }).__perfStop?.() ?? [];
-    });
+    const frameDurations = await page.evaluate(
+      () => (window as unknown as { __perfStop?: () => number[] }).__perfStop?.() ?? [],
+    );
     const validFrames = frameDurations.slice(1);
-    const avgFrameMs =
-      validFrames.reduce((a, b) => a + b, 0) / Math.max(1, validFrames.length);
+    const avgFrameMs = validFrames.reduce((a, b) => a + b, 0) / Math.max(1, validFrames.length);
     const sorted = [...validFrames].sort((a, b) => a - b);
     const p95FrameMs = sorted[Math.floor(sorted.length * 0.95)] ?? avgFrameMs;
     const avgFps = 1000 / Math.max(1, avgFrameMs);
 
     console.log(
-      `[QA PERF] pikafishReadyMs=${pikafishReadyMs}, frames=${validFrames.length}, avgFrameMs=${avgFrameMs.toFixed(2)}, p95FrameMs=${p95FrameMs.toFixed(2)}, avgFps=${avgFps.toFixed(1)}`,
+      `[QA 2.5D PERF] pikafishReadyMs=${pikafishReadyMs}, frames=${validFrames.length}, avgFrameMs=${avgFrameMs.toFixed(2)}, p95FrameMs=${p95FrameMs.toFixed(2)}, avgFps=${avgFps.toFixed(1)}`,
     );
 
     await expect(page.getByTestId('move-history')).toContainText('Pháo 2=5');
 
-    // Test Hint button
+    // 7. Test page reload -> Saved Match Resume banner -> Restore 2 moves
+    await page.reload();
+    await expect(page.getByTestId('resume-match-banner')).toBeVisible();
+    await page.getByTestId('resume-saved-btn').click();
+    await expect(page.getByTestId('game-screen')).toBeVisible();
+    await expect(page.getByTestId('move-history')).toContainText('Pháo 2=5');
+
+    // Wait for Pikafish on resumed match if needed, then test Hint / Pause / Sound / Undo / Resign
     await page.getByTestId('hint-btn').click();
     await expect(page.getByTestId('hint-btn')).toBeEnabled({ timeout: 10_000 });
 
-    // Test Pause & Resume
     await page.getByTestId('pause-btn').click();
     await expect(page.getByTestId('pause-overlay')).toBeVisible();
     await page.getByTestId('resume-btn').click();
-    await expect(page.getByTestId('pause-overlay')).toBeHidden();
 
-    // Test Sound toggle
     await page.getByTestId('sound-toggle-btn').click();
     await expect(page.getByTestId('sound-toggle-btn')).toContainText('Âm thanh: Tắt');
-    await page.getByTestId('sound-toggle-btn').click();
 
-    // Test Undo restores back to 0 moves
     await page.getByTestId('undo-btn').click();
     await page.waitForFunction(() => window.__KYDAO_TEST__?.getPublicState().moveCount === 0);
 
-    // Resign confirmation -> Result modal -> Return to menu
     await page.getByTestId('resign-btn').click();
     await expect(page.getByTestId('confirm-modal')).toBeVisible();
     await page.getByTestId('confirm-ok-btn').click();
     await expect(page.getByTestId('result-modal')).toBeVisible();
+    await expect(page.getByTestId('result-modal')).toContainText('ĐẦU HÀNG');
     await page.getByTestId('result-menu-btn').click();
-    await expect(page.getByTestId('mode-card-banqi')).toBeVisible();
 
-    // Switch to Banqi (Cờ Úp)
+    // 8. Test Banqi (Cờ Úp) via 2-step setup
     await page.getByTestId('start-banqi').click();
+    await expect(page.getByTestId('match-setup-screen')).toBeVisible();
+    await page.getByTestId('setup-difficulty-select').selectOption('easy');
+    await page.getByTestId('start-match-btn').click();
     await expect(page.getByTestId('engine-badge')).toContainText('Banqi Belief AI');
 
-    // Click Red center hidden pawn (file 4, rank 3) -> move to (file 4, rank 4)
     const bqFrom = await page.evaluate(() => window.__KYDAO_TEST__?.getSquareClientPos(4, 3));
     const bqTo = await page.evaluate(() => window.__KYDAO_TEST__?.getSquareClientPos(4, 4));
     await page.mouse.click(bqFrom!.x, bqFrom!.y);
-    await page.waitForTimeout(80);
+    await page.waitForTimeout(60);
     await page.mouse.click(bqTo!.x, bqTo!.y);
 
-    // Wait for Banqi AI reply
     await page.waitForFunction(
       () => {
         const s = window.__KYDAO_TEST__?.getPublicState();
-        return s && s.moveCount === 2 && !s.aiThinking && s.turn === 'w';
+        return s && s.moveCount === 2 && !s.aiThinking && !s.isAnimating && s.turn === 'w';
       },
       null,
       { timeout: 15_000 },
     );
 
     await expect(page.getByTestId('move-history')).toContainText('[Lật:');
-    // Undo must be blocked after hidden piece reveal
     await expect(page.getByTestId('undo-btn')).toBeDisabled();
 
-    // Mobile responsive check (390x844)
+    // 9. Mobile responsive check (390x844)
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.waitForTimeout(150);
+    await page.waitForTimeout(120);
     const mobileOverflow = await page.evaluate(() => ({
       scrollW: document.documentElement.scrollWidth,
       innerW: window.innerWidth,
