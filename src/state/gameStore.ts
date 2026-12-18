@@ -6,6 +6,15 @@ import { BanqiEngineManager } from '../engine/banqi/engineManager';
 import type { EngineStatusInfo, SearchScore } from '../engine/types';
 import { XiangqiEngineManager } from '../engine/xiangqi/engineManager';
 import {
+  clearActiveMatch,
+  loadActiveMatch,
+  loadMatchHistory,
+  recordCompletedMatch,
+  saveActiveMatch,
+  type CompletedMatchRecord,
+  type SavedActiveMatch,
+} from '../persistence/matchStorage';
+import {
   loadSettings,
   saveSettings,
   type CameraAngleMode,
@@ -14,6 +23,7 @@ import {
 } from '../persistence/settingsStore';
 import type { BoardRenderer3D, RenderPieceItem } from '../renderer/BoardRenderer3D';
 import { BanqiGame } from '../rules/banqi/game';
+import { findBanqiGeneral } from '../rules/banqi/moveGen';
 import {
   oppositeColor,
   squareIndex,
@@ -26,8 +36,7 @@ import {
   type RepetitionRule,
   type Square,
 } from '../rules/types';
-import { findGeneral } from '../rules/xiangqi/board';
-import { findBanqiGeneral } from '../rules/banqi/moveGen';
+import { findGeneral, ucciToMove } from '../rules/xiangqi/board';
 import { XiangqiGame } from '../rules/xiangqi/game';
 import { GameClock, type ClockSnapshot } from '../timer/GameClock';
 
@@ -46,14 +55,32 @@ export interface CapturedTrayItem {
   wasHidden?: boolean;
 }
 
+export interface WarningAlert {
+  id: number;
+  severity: 'error' | 'warning' | 'info';
+  title: string;
+  message: string;
+}
+
+export interface PieceTooltipInfo {
+  label: string;
+  sublabel?: string;
+  clientX: number;
+  clientY: number;
+}
+
 export type ConfirmActionType = 'resign' | 'restart' | 'menu' | null;
 
 interface GameStoreState {
-  screen: 'menu' | 'game';
+  screen: 'menu' | 'setup' | 'game';
+  pendingMode: GameMode;
   mode: GameMode;
   difficulty: DifficultyId;
   playerColor: Color;
   settings: UserSettings;
+
+  savedMatch: SavedActiveMatch | null;
+  matchHistory: CompletedMatchRecord[];
 
   engineStatus: EngineStatusInfo;
   engineTelemetry: {
@@ -64,10 +91,12 @@ interface GameStoreState {
   } | null;
 
   aiThinking: boolean;
+  isAnimating: boolean;
   hintLoading: boolean;
   hintMove: Move | null;
   selectedSquare: Square | null;
   legalMovesForSelected: Move[];
+  hoveredPieceTooltip: PieceTooltipInfo | null;
 
   turn: Color;
   status: GameStatus;
@@ -76,27 +105,40 @@ interface GameStoreState {
   capturedByBlack: CapturedTrayItem[];
   canUndo: boolean;
   undoBlockedReason: string | null;
+  drawCooldownPly: number;
 
   paused: boolean;
   checkBannerVisible: boolean;
+  checkingSquares: Square[];
   revealBannerText: string | null;
+  warningAlert: WarningAlert | null;
   clockSnapshot: ClockSnapshot;
 
   confirmModal: ConfirmActionType;
   settingsOpen: boolean;
   rulesOpen: boolean;
 
+  openSetup: (mode: GameMode) => void;
+  backToMenuFromSetup: () => void;
   startMatch: (opts: {
     mode: GameMode;
     difficulty: DifficultyId;
     playerColor: Color;
     timeControlId?: TimeControlId;
+    soundEnabled?: boolean;
+    reducedMotion?: boolean;
   }) => void;
+  resumeSavedMatch: () => void;
+  discardSavedMatch: () => void;
   attachRenderer: (renderer: BoardRenderer3D | null) => void;
-  handleSquareSelect: (sq: Square) => void;
+  handleSquareSelect: (sq: Square) => boolean;
   handleMoveAttempt: (move: Move) => void;
+  handlePieceHover: (info: { square: Square; clientX: number; clientY: number } | null) => void;
+  handleLockedBoardClick: () => void;
+  dismissWarning: () => void;
   requestHint: () => void;
   undoLastTurn: () => void;
+  offerDraw: () => void;
   togglePause: () => void;
   resignMatch: () => void;
   restartMatch: () => void;
@@ -130,6 +172,9 @@ let xiangqiIdGrid: (string | null)[] = new Array(90).fill(null);
 let banqiGame: BanqiGame | null = null;
 let matchGeneration = 0;
 let revealBannerTimer: ReturnType<typeof setTimeout> | null = null;
+let warningTimer: ReturnType<typeof setTimeout> | null = null;
+let warningCounter = 0;
+let animSafetyTimer: ReturnType<typeof setTimeout> | null = null;
 
 function buildXiangqiIdGrid(board: ReadonlyArray<Piece | null>): (string | null)[] {
   return board.map((p, idx) => (p ? `xq-${p.color}-${p.type}-${idx}` : null));
@@ -156,7 +201,6 @@ function toXiangqiRenderItems(
 }
 
 function toBanqiRenderItems(game: BanqiGame): RenderPieceItem[] {
-  // Uses PublicBanqiView strictly for piece identities so hidden pieces never expose actualType to renderer
   const publicView = game.getPublicView();
   const items: RenderPieceItem[] = [];
   for (let sq = 0; sq < 90; sq++) {
@@ -175,7 +219,6 @@ function toBanqiRenderItems(game: BanqiGame): RenderPieceItem[] {
 
 let xiangqiEngine: XiangqiEngineManager | null = null;
 let banqiEngine: BanqiEngineManager | null = null;
-
 let lastTelemetryEmitMs = 0;
 let lastTelemetryDepth = -1;
 let lastClockTickKey = '';
@@ -237,17 +280,53 @@ function showRevealToast(text: string): void {
   }, 2400);
 }
 
-function syncCheckIndicator(mode: GameMode, status: GameStatus, turn: Color): void {
-  if (!rendererRef) return;
+function showWarningAlert(
+  severity: WarningAlert['severity'],
+  title: string,
+  message: string,
+  durationMs = 2800,
+): void {
+  if (warningTimer) clearTimeout(warningTimer);
+  const id = ++warningCounter;
+  useGameStore.setState({
+    warningAlert: { id, severity, title, message },
+  });
+  warningTimer = setTimeout(() => {
+    if (useGameStore.getState().warningAlert?.id === id) {
+      useGameStore.setState({ warningAlert: null });
+    }
+  }, durationMs);
+}
+
+function syncCheckIndicator(mode: GameMode, status: GameStatus, turn: Color): Square[] {
   if (!status.inCheck) {
-    rendererRef.setCheckSquare(null);
-    return;
+    rendererRef?.setCheckState(null, []);
+    return [];
   }
   if (mode === 'xiangqi' && xiangqiGame) {
-    rendererRef.setCheckSquare(findGeneral(xiangqiGame.getPosition().board, turn));
-  } else if (mode === 'banqi' && banqiGame) {
-    rendererRef.setCheckSquare(findBanqiGeneral(banqiGame.getPublicView().board, turn));
+    const genSq = findGeneral(xiangqiGame.getPosition().board, turn);
+    const attackers = xiangqiGame.getCheckingSquares(turn);
+    rendererRef?.setCheckState(genSq, attackers);
+    return attackers;
   }
+  if (mode === 'banqi' && banqiGame) {
+    const genSq = findBanqiGeneral(banqiGame.getPublicView().board, turn);
+    const attackers = banqiGame.getCheckingSquares(turn);
+    rendererRef?.setCheckState(genSq, attackers);
+    return attackers;
+  }
+  return [];
+}
+
+function updateRendererLock(): void {
+  const s = useGameStore.getState();
+  rendererRef?.setInteractionLocked(
+    s.paused ||
+      s.aiThinking ||
+      s.isAnimating ||
+      s.status.over ||
+      s.turn !== s.playerColor,
+  );
 }
 
 function refreshUndoState(mode: GameMode, playerColor: Color, aiThinking: boolean): {
@@ -306,21 +385,72 @@ function computeCapturedFromBanqi(game: BanqiGame): {
   };
 }
 
+function persistXiangqiProgress(state: GameStoreState): void {
+  if (state.mode !== 'xiangqi' || !xiangqiGame) return;
+  if (xiangqiGame.status().over || xiangqiGame.moves.length === 0) {
+    clearActiveMatch();
+    useGameStore.setState({ savedMatch: null });
+    return;
+  }
+  const snap = gameClock.snapshot();
+  saveActiveMatch({
+    mode: 'xiangqi',
+    difficulty: state.difficulty,
+    playerColor: state.playerColor,
+    timeControlId: state.settings.timeControlId,
+    repetitionRule: state.settings.repetitionRule,
+    movesUcci: xiangqiGame.getUcciMoveList(),
+    totalRemainingMs: snap.totalRemainingMs,
+    turnRemainingMs: snap.turnRemainingMs,
+  });
+  useGameStore.setState({ savedMatch: loadActiveMatch() });
+}
+
+function finalizeMatchRecord(
+  mode: GameMode,
+  difficulty: DifficultyId,
+  playerColor: Color,
+  status: GameStatus,
+  movesCount: number,
+): void {
+  clearActiveMatch();
+  if (status.winner) {
+    recordCompletedMatch({
+      mode,
+      difficulty,
+      playerColor,
+      winner: status.winner,
+      reason: status.reason,
+      movesCount,
+    });
+  }
+  useGameStore.setState({
+    savedMatch: null,
+    matchHistory: loadMatchHistory(),
+  });
+}
+
 export const useGameStore = create<GameStoreState>((set, get) => ({
   screen: 'menu',
+  pendingMode: 'xiangqi',
   mode: 'xiangqi',
   difficulty: initialSettings.defaultDifficulty,
   playerColor: initialSettings.defaultPlayerColor,
   settings: initialSettings,
 
+  savedMatch: loadActiveMatch(),
+  matchHistory: loadMatchHistory(),
+
   engineStatus: getXiangqiEngine().getStatus(),
   engineTelemetry: null,
 
   aiThinking: false,
+  isAnimating: false,
   hintLoading: false,
   hintMove: null,
   selectedSquare: null,
   legalMovesForSelected: [],
+  hoveredPieceTooltip: null,
 
   turn: 'w',
   status: {
@@ -335,10 +465,13 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   capturedByBlack: [],
   canUndo: false,
   undoBlockedReason: null,
+  drawCooldownPly: 0,
 
   paused: false,
   checkBannerVisible: false,
+  checkingSquares: [],
   revealBannerText: null,
+  warningAlert: null,
   clockSnapshot: gameClock.snapshot(),
 
   confirmModal: null,
@@ -347,6 +480,14 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   preloadXiangqiEngine() {
     void getXiangqiEngine().init();
+  },
+
+  openSetup(mode) {
+    set({ pendingMode: mode, screen: 'setup' });
+  },
+
+  backToMenuFromSetup() {
+    set({ screen: 'menu' });
   },
 
   attachRenderer(renderer) {
@@ -369,17 +510,17 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     }
 
     syncCheckIndicator(state.mode, state.status, state.turn);
-    renderer.setInteractionLocked(
-      state.paused || state.aiThinking || state.status.over || state.turn !== state.playerColor,
-    );
+    updateRendererLock();
   },
 
-  startMatch({ mode, difficulty, playerColor, timeControlId }) {
+  startMatch({ mode, difficulty, playerColor, timeControlId, soundEnabled, reducedMotion }) {
     matchGeneration++;
     const gen = matchGeneration;
+    if (animSafetyTimer) clearTimeout(animSafetyTimer);
 
     getXiangqiEngine().cancel();
     getBanqiEngine().cancel();
+    clearActiveMatch();
 
     const currentSettings = get().settings;
     const activeTimeId = timeControlId ?? currentSettings.timeControlId;
@@ -388,8 +529,11 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       defaultDifficulty: difficulty,
       defaultPlayerColor: playerColor,
       timeControlId: activeTimeId,
+      soundEnabled: soundEnabled ?? currentSettings.soundEnabled,
+      reducedMotion: reducedMotion ?? currentSettings.reducedMotion,
     };
     saveSettings(nextSettings);
+    soundManager.setEnabled(nextSettings.soundEnabled);
 
     const repetitionRule: RepetitionRule = nextSettings.repetitionRule;
 
@@ -415,14 +559,17 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       difficulty,
       playerColor,
       settings: nextSettings,
+      savedMatch: null,
       engineStatus:
         mode === 'xiangqi' ? getXiangqiEngine().getStatus() : getBanqiEngine().getStatus(),
       engineTelemetry: null,
       aiThinking: false,
+      isAnimating: false,
       hintLoading: false,
       hintMove: null,
       selectedSquare: null,
       legalMovesForSelected: [],
+      hoveredPieceTooltip: null,
       turn: 'w',
       status: initialStatus,
       moveHistory: [],
@@ -430,18 +577,22 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       capturedByBlack: [],
       canUndo: false,
       undoBlockedReason: null,
+      drawCooldownPly: 0,
       paused: false,
       checkBannerVisible: false,
+      checkingSquares: [],
       revealBannerText: null,
+      warningAlert: null,
       clockSnapshot: gameClock.snapshot(),
       confirmModal: null,
     });
 
     if (rendererRef) {
       rendererRef.setPerspective(playerColor);
+      rendererRef.setReducedMotion(nextSettings.reducedMotion);
       rendererRef.setHintMove(null);
       rendererRef.setLastMove(null);
-      rendererRef.setCheckSquare(null);
+      rendererRef.setCheckState(null, []);
       rendererRef.setSelection(null, [], () => false);
       if (mode === 'xiangqi' && xiangqiGame) {
         rendererRef.syncBoard(
@@ -451,12 +602,107 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       } else if (mode === 'banqi' && banqiGame) {
         rendererRef.syncBoard(toBanqiRenderItems(banqiGame), true);
       }
-      rendererRef.setInteractionLocked(playerColor !== 'w');
+      updateRendererLock();
     }
 
     if (playerColor === 'b') {
       void triggerAiTurn(gen);
     }
+  },
+
+  resumeSavedMatch() {
+    const saved = loadActiveMatch();
+    if (!saved) return;
+
+    matchGeneration++;
+    const gen = matchGeneration;
+    if (animSafetyTimer) clearTimeout(animSafetyTimer);
+
+    getXiangqiEngine().cancel();
+    getBanqiEngine().cancel();
+
+    try {
+      const restored = new XiangqiGame(undefined, saved.repetitionRule);
+      const idGrid = buildXiangqiIdGrid(restored.getPosition().board);
+
+      for (const ucci of saved.movesUcci) {
+        const move = ucciToMove(ucci);
+        const fromIdx = squareIndex(move.from.file, move.from.rank);
+        const toIdx = squareIndex(move.to.file, move.to.rank);
+        const movingId = idGrid[fromIdx];
+        restored.move(move);
+        idGrid[toIdx] = movingId ?? null;
+        idGrid[fromIdx] = null;
+      }
+
+      xiangqiGame = restored;
+      banqiGame = null;
+      xiangqiIdGrid = idGrid;
+      void getXiangqiEngine().init();
+
+      const nextStatus = restored.status();
+      const caps = computeCapturedFromXiangqi(restored);
+      const undoInfo = refreshUndoState('xiangqi', saved.playerColor, false);
+
+      gameClock.reset(saved.timeControlId, restored.turn);
+      gameClock.restoreState({
+        totalRemainingMs: saved.totalRemainingMs,
+        turnRemainingMs: saved.turnRemainingMs,
+        activeColor: restored.turn,
+      });
+      if (!nextStatus.over) {
+        gameClock.start(restored.turn);
+      }
+
+      const checkingSquares = syncCheckIndicator('xiangqi', nextStatus, restored.turn);
+
+      set({
+        screen: 'game',
+        mode: 'xiangqi',
+        difficulty: saved.difficulty,
+        playerColor: saved.playerColor,
+        engineStatus: getXiangqiEngine().getStatus(),
+        engineTelemetry: null,
+        aiThinking: false,
+        isAnimating: false,
+        hintLoading: false,
+        hintMove: null,
+        selectedSquare: null,
+        legalMovesForSelected: [],
+        hoveredPieceTooltip: null,
+        turn: restored.turn,
+        status: nextStatus,
+        moveHistory: restored.moves.map((m, i) => ({
+          ply: i + 1,
+          color: m.piece.color,
+          ucci: m.ucci,
+          notation: m.notation,
+          check: m.check,
+        })),
+        capturedByRed: caps.byRed,
+        capturedByBlack: caps.byBlack,
+        canUndo: undoInfo.canUndo,
+        undoBlockedReason: undoInfo.reason,
+        paused: false,
+        checkBannerVisible: nextStatus.inCheck,
+        checkingSquares,
+        warningAlert: null,
+        clockSnapshot: gameClock.snapshot(),
+      });
+
+      if (!nextStatus.over && restored.turn !== saved.playerColor) {
+        void triggerAiTurn(gen);
+      }
+    } catch {
+      clearActiveMatch();
+      set({ savedMatch: null });
+      showWarningAlert('error', 'Không thể khôi phục ván cũ', 'Dữ liệu ván lưu không hợp lệ đã được dọn dẹp.');
+    }
+  },
+
+  discardSavedMatch() {
+    clearActiveMatch();
+    set({ savedMatch: null });
   },
 
   handleSquareSelect(sq) {
@@ -466,19 +712,36 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       state.screen !== 'game' ||
       state.paused ||
       state.aiThinking ||
+      state.isAnimating ||
       state.status.over ||
       state.turn !== state.playerColor
     ) {
-      return;
+      return false;
+    }
+
+    // Clicking the already selected square deselects cleanly
+    if (
+      state.selectedSquare &&
+      state.selectedSquare.file === sq.file &&
+      state.selectedSquare.rank === sq.rank
+    ) {
+      rendererRef?.setSelection(null, [], () => false);
+      set({ selectedSquare: null, legalMovesForSelected: [] });
+      return true;
     }
 
     if (state.mode === 'xiangqi' && xiangqiGame) {
       const pos = xiangqiGame.getPosition();
       const piece = pos.board[squareIndex(sq.file, sq.rank)];
       if (!piece || piece.color !== state.playerColor) {
-        rendererRef?.setSelection(null, [], () => false);
-        set({ selectedSquare: null, legalMovesForSelected: [] });
-        return;
+        if (!state.selectedSquare) {
+          if (piece) {
+            showWarningAlert('info', 'Chưa đúng phe', 'Bạn không thể chọn quân của đối phương.', 1800);
+          }
+          rendererRef?.setSelection(null, [], () => false);
+          set({ selectedSquare: null, legalMovesForSelected: [] });
+        }
+        return false;
       }
       const legal = xiangqiGame.legalMovesFrom(sq);
       soundManager.playSelect();
@@ -488,13 +751,21 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         (target) => pos.board[squareIndex(target.file, target.rank)] !== null,
       );
       set({ selectedSquare: sq, legalMovesForSelected: legal });
-    } else if (state.mode === 'banqi' && banqiGame) {
+      return true;
+    }
+
+    if (state.mode === 'banqi' && banqiGame) {
       const view = banqiGame.getPublicView();
       const piece = view.board[squareIndex(sq.file, sq.rank)];
       if (!piece || piece.color !== state.playerColor) {
-        rendererRef?.setSelection(null, [], () => false);
-        set({ selectedSquare: null, legalMovesForSelected: [] });
-        return;
+        if (!state.selectedSquare) {
+          if (piece) {
+            showWarningAlert('info', 'Chưa đúng phe', 'Bạn không thể chọn quân của đối phương.', 1800);
+          }
+          rendererRef?.setSelection(null, [], () => false);
+          set({ selectedSquare: null, legalMovesForSelected: [] });
+        }
+        return false;
       }
       const legal = banqiGame.legalMovesFrom(sq);
       soundManager.playSelect();
@@ -504,22 +775,124 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         (target) => view.board[squareIndex(target.file, target.rank)] !== null,
       );
       set({ selectedSquare: sq, legalMovesForSelected: legal });
+      return true;
     }
+
+    return false;
   },
 
   handleMoveAttempt(move) {
     soundManager.unlock();
     const state = get();
-    if (
-      state.screen !== 'game' ||
-      state.paused ||
-      state.aiThinking ||
-      state.status.over ||
-      state.turn !== state.playerColor
-    ) {
+    if (state.screen !== 'game') return;
+
+    if (state.paused) {
+      showWarningAlert('info', 'Ván đấu đang tạm dừng', 'Nhấn Tiếp tục để tiếp tục đi quân.', 1800);
       return;
     }
+    if (state.status.over) {
+      showWarningAlert('info', 'Ván đấu đã kết thúc', 'Hãy bắt đầu ván mới để tiếp tục chơi.', 2000);
+      return;
+    }
+    if (state.aiThinking || state.turn !== state.playerColor) {
+      showWarningAlert('info', 'Chưa đến lượt của bạn', 'Vui lòng chờ AI hoàn tất nước đi.', 1800);
+      return;
+    }
+    if (state.isAnimating) {
+      return;
+    }
+
+    const validation =
+      state.mode === 'xiangqi' && xiangqiGame
+        ? xiangqiGame.validateMove(move)
+        : state.mode === 'banqi' && banqiGame
+          ? banqiGame.validateMove(move)
+          : { valid: false, title: 'Lỗi trạng thái', message: 'Không tìm thấy bàn cờ.' };
+
+    if (!validation.valid) {
+      const severity = validation.code === 'still-in-check' ? 'error' : 'warning';
+      showWarningAlert(
+        severity,
+        validation.title ?? 'Nước đi không hợp lệ',
+        validation.message ?? 'Không thể thực hiện nước đi này.',
+        validation.code === 'still-in-check' ? 3000 : 2400,
+      );
+      return;
+    }
+
     commitMoveAndProceed(move, matchGeneration);
+  },
+
+  handlePieceHover(info) {
+    if (!info) {
+      if (get().hoveredPieceTooltip !== null) {
+        set({ hoveredPieceTooltip: null });
+      }
+      return;
+    }
+
+    const state = get();
+    const sqIdx = squareIndex(info.square.file, info.square.rank);
+
+    if (state.mode === 'xiangqi' && xiangqiGame) {
+      const piece = xiangqiGame.getPosition().board[sqIdx];
+      if (!piece) {
+        set({ hoveredPieceTooltip: null });
+        return;
+      }
+      const sideLabel = piece.color === 'w' ? 'Đỏ' : 'Đen';
+      set({
+        hoveredPieceTooltip: {
+          label: `${PIECE_VN_MAP[piece.type]} (${sideLabel})`,
+          clientX: info.clientX,
+          clientY: info.clientY,
+        },
+      });
+    } else if (state.mode === 'banqi' && banqiGame) {
+      const piece = banqiGame.getPublicView().board[sqIdx];
+      if (!piece) {
+        set({ hoveredPieceTooltip: null });
+        return;
+      }
+      const sideLabel = piece.color === 'w' ? 'Đỏ' : 'Đen';
+      if (piece.revealed && piece.actualType) {
+        set({
+          hoveredPieceTooltip: {
+            label: `${PIECE_VN_MAP[piece.actualType]} (${sideLabel})`,
+            sublabel:
+              piece.actualType === 'a' || piece.actualType === 'b'
+                ? 'Đã mở · Được phép qua sông'
+                : 'Đã mở',
+            clientX: info.clientX,
+            clientY: info.clientY,
+          },
+        });
+      } else {
+        set({
+          hoveredPieceTooltip: {
+            label: `Quân Úp (${sideLabel})`,
+            sublabel: `Đi nước đầu theo luật ${PIECE_VN_MAP[piece.slotType]}`,
+            clientX: info.clientX,
+            clientY: info.clientY,
+          },
+        });
+      }
+    }
+  },
+
+  handleLockedBoardClick() {
+    const state = get();
+    if (state.status.over) return;
+    if (state.paused) {
+      showWarningAlert('info', 'Đang tạm dừng', 'Nhấn Tiếp tục ván đấu để chơi tiếp.', 1800);
+    } else if (state.aiThinking || state.turn !== state.playerColor) {
+      showWarningAlert('info', 'AI đang tính toán', 'Vui lòng chờ đối thủ hoàn tất nước đi.', 1800);
+    }
+  },
+
+  dismissWarning() {
+    if (warningTimer) clearTimeout(warningTimer);
+    set({ warningAlert: null });
   },
 
   requestHint() {
@@ -529,6 +902,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       state.screen !== 'game' ||
       state.paused ||
       state.aiThinking ||
+      state.isAnimating ||
       state.hintLoading ||
       state.status.over ||
       state.turn !== state.playerColor
@@ -573,19 +947,12 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   undoLastTurn() {
     soundManager.unlock();
     const state = get();
-    if (state.screen !== 'game' || state.status.over) return;
+    if (state.screen !== 'game' || state.status.over || state.isAnimating || state.aiThinking) {
+      return;
+    }
 
     if (state.mode === 'xiangqi' && xiangqiGame) {
-      const wasAiThinking = state.aiThinking;
-      if (wasAiThinking) {
-        matchGeneration++;
-        getXiangqiEngine().cancel();
-      }
-      const stepsToUndo = wasAiThinking
-        ? 1
-        : xiangqiGame.turn === state.playerColor
-          ? 2
-          : 1;
+      const stepsToUndo = xiangqiGame.turn === state.playerColor ? 2 : 1;
       if (xiangqiGame.moves.length < stepsToUndo) return;
 
       for (let i = 0; i < stepsToUndo; i++) {
@@ -605,8 +972,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       rendererRef?.setSelection(null, [], () => false);
       rendererRef?.syncBoard(toXiangqiRenderItems(pos.board, xiangqiIdGrid), false);
       rendererRef?.setLastMove(xiangqiGame.lastMove?.move ?? null);
-      syncCheckIndicator('xiangqi', nextStatus, xiangqiGame.turn);
-      rendererRef?.setInteractionLocked(state.paused || xiangqiGame.turn !== state.playerColor);
+      const checkingSquares = syncCheckIndicator('xiangqi', nextStatus, xiangqiGame.turn);
 
       set({
         aiThinking: false,
@@ -616,6 +982,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         turn: xiangqiGame.turn,
         status: nextStatus,
         checkBannerVisible: nextStatus.inCheck,
+        checkingSquares,
+        warningAlert: null,
         moveHistory: xiangqiGame.moves.map((m, i) => ({
           ply: i + 1,
           color: m.piece.color,
@@ -628,19 +996,17 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         canUndo: undoInfo.canUndo,
         undoBlockedReason: undoInfo.reason,
       });
+      updateRendererLock();
+      persistXiangqiProgress(get());
     } else if (state.mode === 'banqi' && banqiGame) {
-      const wasAiThinking = state.aiThinking;
-      const steps = wasAiThinking ? 1 : banqiGame.currentTurn === state.playerColor ? 2 : 1;
+      const steps = banqiGame.currentTurn === state.playerColor ? 2 : 1;
       const check = banqiGame.canUndoSteps(steps);
       if (!check.allowed) {
         set({ canUndo: false, undoBlockedReason: check.reason ?? null });
-        if (check.reason) showRevealToast(check.reason);
+        if (check.reason) showWarningAlert('warning', 'Không thể hoàn tác', check.reason, 2800);
         return;
       }
-      if (wasAiThinking) {
-        matchGeneration++;
-        getBanqiEngine().cancel();
-      }
+
       banqiGame.undoSteps(steps);
       const nextStatus = banqiGame.status();
       const caps = computeCapturedFromBanqi(banqiGame);
@@ -653,8 +1019,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       rendererRef?.setSelection(null, [], () => false);
       rendererRef?.syncBoard(toBanqiRenderItems(banqiGame), false);
       rendererRef?.setLastMove(banqiGame.lastMove?.move ?? null);
-      syncCheckIndicator('banqi', nextStatus, banqiGame.currentTurn);
-      rendererRef?.setInteractionLocked(state.paused || banqiGame.currentTurn !== state.playerColor);
+      const checkingSquares = syncCheckIndicator('banqi', nextStatus, banqiGame.currentTurn);
 
       set({
         aiThinking: false,
@@ -664,6 +1029,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         turn: banqiGame.currentTurn,
         status: nextStatus,
         checkBannerVisible: nextStatus.inCheck,
+        checkingSquares,
+        warningAlert: null,
         moveHistory: banqiGame.moves.map((m, i) => ({
           ply: i + 1,
           color: m.color,
@@ -677,7 +1044,98 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         canUndo: undoInfo.canUndo,
         undoBlockedReason: undoInfo.reason,
       });
+      updateRendererLock();
     }
+  },
+
+  offerDraw() {
+    const state = get();
+    if (
+      state.screen !== 'game' ||
+      state.status.over ||
+      state.paused ||
+      state.aiThinking ||
+      state.isAnimating
+    ) {
+      return;
+    }
+
+    if (state.moveHistory.length < 16) {
+      showWarningAlert(
+        'info',
+        'Chưa thể cầu hòa',
+        'Cần đi ít nhất 16 nửa nước trước khi đề nghị hòa cờ.',
+        2400,
+      );
+      return;
+    }
+
+    if (state.moveHistory.length < state.drawCooldownPly) {
+      showWarningAlert(
+        'info',
+        'Vui lòng đợi thêm nước đi',
+        'AI vừa từ chối cầu hòa, hãy đánh thêm vài nước trước khi đề nghị lại.',
+        2200,
+      );
+      return;
+    }
+
+    // Evaluate whether AI considers position balanced or losing (from AI perspective)
+    const aiColor = oppositeColor(state.playerColor);
+    const score = state.engineTelemetry?.score;
+    let aiAccepts = false;
+    if (score) {
+      if (score.type === 'cp') {
+        const aiPerspectiveCp = aiColor === 'w' ? score.value : -score.value;
+        aiAccepts = aiPerspectiveCp <= 35;
+      } else {
+        const aiPerspectiveMate = aiColor === 'w' ? score.value : -score.value;
+        aiAccepts = aiPerspectiveMate < 0;
+      }
+    } else {
+      aiAccepts = state.moveHistory.length >= 40;
+    }
+
+    if (!aiAccepts) {
+      set({ drawCooldownPly: state.moveHistory.length + 6 });
+      showWarningAlert(
+        'info',
+        'AI từ chối cầu hòa',
+        'Đối thủ đánh giá vẫn còn cơ hội chiến thắng trong thế cờ này.',
+        2600,
+      );
+      return;
+    }
+
+    matchGeneration++;
+    getXiangqiEngine().cancel();
+    getBanqiEngine().cancel();
+    gameClock.stop();
+
+    let nextStatus: GameStatus;
+    if (state.mode === 'xiangqi' && xiangqiGame) {
+      nextStatus = xiangqiGame.agreeDraw();
+    } else if (state.mode === 'banqi' && banqiGame) {
+      nextStatus = banqiGame.agreeDraw();
+    } else {
+      return;
+    }
+
+    rendererRef?.setSelection(null, [], () => false);
+    soundManager.playGameOver(false);
+    set({
+      status: nextStatus,
+      aiThinking: false,
+      canUndo: false,
+    });
+    updateRendererLock();
+    finalizeMatchRecord(
+      state.mode,
+      state.difficulty,
+      state.playerColor,
+      nextStatus,
+      state.moveHistory.length,
+    );
   },
 
   togglePause() {
@@ -689,10 +1147,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     } else {
       gameClock.resume();
     }
-    rendererRef?.setInteractionLocked(
-      nextPaused || state.aiThinking || state.turn !== state.playerColor,
-    );
     set({ paused: nextPaused });
+    updateRendererLock();
   },
 
   resignMatch() {
@@ -712,7 +1168,6 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       return;
     }
 
-    rendererRef?.setInteractionLocked(true);
     rendererRef?.setSelection(null, [], () => false);
     soundManager.playGameOver(false);
 
@@ -723,6 +1178,14 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       confirmModal: null,
       canUndo: false,
     });
+    updateRendererLock();
+    finalizeMatchRecord(
+      state.mode,
+      state.difficulty,
+      state.playerColor,
+      nextStatus,
+      state.moveHistory.length,
+    );
   },
 
   restartMatch() {
@@ -737,6 +1200,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   returnToMenu() {
     matchGeneration++;
+    if (animSafetyTimer) clearTimeout(animSafetyTimer);
     getXiangqiEngine().cancel();
     getBanqiEngine().cancel();
     gameClock.stop();
@@ -745,12 +1209,16 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     rendererRef = null;
     set({
       screen: 'menu',
+      savedMatch: loadActiveMatch(),
       aiThinking: false,
+      isAnimating: false,
       paused: false,
       confirmModal: null,
       selectedSquare: null,
       legalMovesForSelected: [],
+      hoveredPieceTooltip: null,
       hintMove: null,
+      warningAlert: null,
     });
   },
 
@@ -812,6 +1280,14 @@ gameClock.setCallbacks({
     const state = useGameStore.getState();
     if (color === state.playerColor) {
       soundManager.playClockWarning(secondsLeft <= 10);
+      if (secondsLeft === 10 || secondsLeft === 5) {
+        showWarningAlert(
+          'warning',
+          `Sắp hết giờ (${secondsLeft} giây)!`,
+          'Hãy thực hiện nước đi trước khi đồng hồ về 00:00.',
+          2000,
+        );
+      }
     }
   },
   onTimeout: (color, kind) => {
@@ -830,25 +1306,61 @@ gameClock.setCallbacks({
       return;
     }
 
-    rendererRef?.setInteractionLocked(true);
     rendererRef?.setSelection(null, [], () => false);
     soundManager.playGameOver(nextStatus.winner === state.playerColor);
     useGameStore.setState({
       status: nextStatus,
       aiThinking: false,
+      isAnimating: false,
       selectedSquare: null,
       legalMovesForSelected: [],
       canUndo: false,
     });
+    updateRendererLock();
+    finalizeMatchRecord(
+      state.mode,
+      state.difficulty,
+      state.playerColor,
+      nextStatus,
+      state.moveHistory.length,
+    );
   },
 });
+
+function beginAnimationLock(expectedGeneration: number): () => void {
+  if (animSafetyTimer) clearTimeout(animSafetyTimer);
+  const { reducedMotion } = useGameStore.getState().settings;
+  if (reducedMotion || !rendererRef) {
+    return () => undefined;
+  }
+
+  useGameStore.setState({ isAnimating: true });
+  updateRendererLock();
+
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    if (animSafetyTimer) {
+      clearTimeout(animSafetyTimer);
+      animSafetyTimer = null;
+    }
+    if (expectedGeneration === matchGeneration) {
+      useGameStore.setState({ isAnimating: false });
+      updateRendererLock();
+    }
+  };
+
+  animSafetyTimer = setTimeout(finish, 480);
+  return finish;
+}
 
 function commitMoveAndProceed(move: Move, expectedGeneration: number): void {
   if (expectedGeneration !== matchGeneration) return;
   const state = useGameStore.getState();
 
   if (state.mode === 'xiangqi' && xiangqiGame) {
-    if (!xiangqiGame.isLegal(move)) return;
+    if (!xiangqiGame.validateMove(move).valid) return;
 
     const fromIdx = squareIndex(move.from.file, move.from.rank);
     const toIdx = squareIndex(move.to.file, move.to.rank);
@@ -863,18 +1375,23 @@ function commitMoveAndProceed(move: Move, expectedGeneration: number): void {
     const caps = computeCapturedFromXiangqi(xiangqiGame);
     const undoInfo = refreshUndoState('xiangqi', state.playerColor, false);
 
-    if (movingId) {
-      rendererRef?.animateMove({
-        pieceId: movingId,
-        from: record.move.from,
-        to: record.move.to,
-        capturedId,
-      });
+    if (movingId && rendererRef) {
+      const finishAnim = beginAnimationLock(expectedGeneration);
+      rendererRef.animateMove(
+        {
+          pieceId: movingId,
+          from: record.move.from,
+          to: record.move.to,
+          capturedId,
+        },
+        finishAnim,
+      );
     }
+
     rendererRef?.setSelection(null, [], () => false);
     rendererRef?.setHintMove(null);
     rendererRef?.setLastMove(record.move);
-    syncCheckIndicator('xiangqi', nextStatus, xiangqiGame.turn);
+    const checkingSquares = syncCheckIndicator('xiangqi', nextStatus, xiangqiGame.turn);
 
     if (nextStatus.over) {
       gameClock.stop();
@@ -887,15 +1404,16 @@ function commitMoveAndProceed(move: Move, expectedGeneration: number): void {
     }
 
     const isAiNext = !nextStatus.over && xiangqiGame.turn !== state.playerColor;
-    rendererRef?.setInteractionLocked(isAiNext || nextStatus.over);
 
     useGameStore.setState({
       selectedSquare: null,
       legalMovesForSelected: [],
       hintMove: null,
+      warningAlert: null,
       turn: xiangqiGame.turn,
       status: nextStatus,
       checkBannerVisible: nextStatus.inCheck,
+      checkingSquares,
       moveHistory: xiangqiGame.moves.map((m, i) => ({
         ply: i + 1,
         color: m.piece.color,
@@ -908,31 +1426,51 @@ function commitMoveAndProceed(move: Move, expectedGeneration: number): void {
       canUndo: undoInfo.canUndo,
       undoBlockedReason: undoInfo.reason,
     });
+    updateRendererLock();
+
+    if (nextStatus.over) {
+      finalizeMatchRecord(
+        'xiangqi',
+        state.difficulty,
+        state.playerColor,
+        nextStatus,
+        xiangqiGame.moves.length,
+      );
+    } else {
+      persistXiangqiProgress(useGameStore.getState());
+    }
 
     if (isAiNext) {
       void triggerAiTurn(expectedGeneration);
     }
   } else if (state.mode === 'banqi' && banqiGame) {
-    if (!banqiGame.isLegal(move)) return;
+    if (!banqiGame.validateMove(move).valid) return;
 
     const record = banqiGame.move(move);
     const nextStatus = banqiGame.status();
     const caps = computeCapturedFromBanqi(banqiGame);
     const undoInfo = refreshUndoState('banqi', state.playerColor, false);
 
-    rendererRef?.animateMove({
-      pieceId: record.movedPieceId,
-      from: record.move.from,
-      to: record.move.to,
-      capturedId: record.captured?.id ?? null,
-      flipReveal: record.revealedType
-        ? { color: record.color, revealedType: record.revealedType }
-        : null,
-    });
+    if (rendererRef) {
+      const finishAnim = beginAnimationLock(expectedGeneration);
+      rendererRef.animateMove(
+        {
+          pieceId: record.movedPieceId,
+          from: record.move.from,
+          to: record.move.to,
+          capturedId: record.captured?.id ?? null,
+          flipReveal: record.revealedType
+            ? { color: record.color, revealedType: record.revealedType }
+            : null,
+        },
+        finishAnim,
+      );
+    }
+
     rendererRef?.setSelection(null, [], () => false);
     rendererRef?.setHintMove(null);
     rendererRef?.setLastMove(record.move);
-    syncCheckIndicator('banqi', nextStatus, banqiGame.currentTurn);
+    const checkingSquares = syncCheckIndicator('banqi', nextStatus, banqiGame.currentTurn);
 
     if (record.revealedType) {
       const sideLabel = record.color === 'w' ? 'Đỏ' : 'Đen';
@@ -951,15 +1489,16 @@ function commitMoveAndProceed(move: Move, expectedGeneration: number): void {
     }
 
     const isAiNext = !nextStatus.over && banqiGame.currentTurn !== state.playerColor;
-    rendererRef?.setInteractionLocked(isAiNext || nextStatus.over);
 
     useGameStore.setState({
       selectedSquare: null,
       legalMovesForSelected: [],
       hintMove: null,
+      warningAlert: null,
       turn: banqiGame.currentTurn,
       status: nextStatus,
       checkBannerVisible: nextStatus.inCheck,
+      checkingSquares,
       moveHistory: banqiGame.moves.map((m, i) => ({
         ply: i + 1,
         color: m.color,
@@ -973,6 +1512,17 @@ function commitMoveAndProceed(move: Move, expectedGeneration: number): void {
       canUndo: undoInfo.canUndo,
       undoBlockedReason: undoInfo.reason,
     });
+    updateRendererLock();
+
+    if (nextStatus.over) {
+      finalizeMatchRecord(
+        'banqi',
+        state.difficulty,
+        state.playerColor,
+        nextStatus,
+        banqiGame.moves.length,
+      );
+    }
 
     if (isAiNext) {
       void triggerAiTurn(expectedGeneration);
@@ -985,10 +1535,9 @@ async function triggerAiTurn(gen: number): Promise<void> {
   if (gen !== matchGeneration || state.status.over) return;
 
   useGameStore.setState({ aiThinking: true });
-  rendererRef?.setInteractionLocked(true);
+  updateRendererLock();
 
   try {
-    // Cap AI movetime safely below remaining turn/total clock so AI never flags artificially
     const snap = gameClock.snapshot();
     const aiColor = oppositeColor(state.playerColor);
     const aiTotal = snap.totalRemainingMs[aiColor];
@@ -1003,9 +1552,7 @@ async function triggerAiTurn(gen: number): Promise<void> {
         historyUcci: xiangqiGame.getUcciMoveList(),
         recentZobristKeys: xiangqiGame.moves.map((m) => m.zobristAfter),
         difficulty: state.difficulty,
-        movetimeMsOverride: maxBudget
-          ? Math.min(maxBudget, 3500)
-          : undefined,
+        movetimeMsOverride: maxBudget ? Math.min(maxBudget, 3500) : undefined,
       });
       if (gen !== matchGeneration || !xiangqiGame || xiangqiGame.status().over) return;
 
@@ -1042,34 +1589,40 @@ async function triggerAiTurn(gen: number): Promise<void> {
   } catch {
     if (gen === matchGeneration) {
       useGameStore.setState({ aiThinking: false });
-      const cur = useGameStore.getState();
-      rendererRef?.setInteractionLocked(cur.paused || cur.status.over);
+      updateRendererLock();
     }
   }
 }
 
-// Read-only test inspection bridge (strictly public board state + 3D square projection)
+// Safe read-only test inspection bridge + move-attempt hook for E2E verification
 if (typeof window !== 'undefined') {
   (
     window as unknown as {
       __KYDAO_TEST__?: {
         getSquareClientPos: (file: number, rank: number) => { x: number; y: number } | null;
+        attemptMoveUcci: (ucci: string) => void;
         getPublicState: () => {
           screen: string;
           mode: GameMode;
           turn: Color;
           aiThinking: boolean;
+          isAnimating: boolean;
           moveCount: number;
           engineTier: string;
           over: boolean;
           inCheck: boolean;
+          checkingCount: number;
           canUndo: boolean;
+          warningTitle: string | null;
         };
       };
     }
   ).__KYDAO_TEST__ = {
     getSquareClientPos(file, rank) {
       return rendererRef ? rendererRef.getSquareClientPosition({ file, rank }) : null;
+    },
+    attemptMoveUcci(ucci) {
+      useGameStore.getState().handleMoveAttempt(ucciToMove(ucci));
     },
     getPublicState() {
       const s = useGameStore.getState();
@@ -1078,11 +1631,14 @@ if (typeof window !== 'undefined') {
         mode: s.mode,
         turn: s.turn,
         aiThinking: s.aiThinking,
+        isAnimating: s.isAnimating,
         moveCount: s.moveHistory.length,
         engineTier: s.engineStatus.tier,
         over: s.status.over,
         inCheck: s.status.inCheck,
+        checkingCount: s.checkingSquares.length,
         canUndo: s.canUndo,
+        warningTitle: s.warningAlert?.title ?? null,
       };
     },
   };

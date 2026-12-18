@@ -100,6 +100,20 @@ export class GameClock {
     this.callbacks.onTick?.(this.snapshot());
   }
 
+  restoreState(state: {
+    totalRemainingMs: Record<Color, number | null>;
+    turnRemainingMs: number | null;
+    activeColor: Color;
+  }): void {
+    this.activeColor = state.activeColor;
+    this.totalRemaining = { ...state.totalRemainingMs };
+    this.turnRemaining = state.turnRemainingMs;
+    this.warnedThresholds.clear();
+    this.expired = null;
+    this.lastTimestamp = this.now();
+    this.callbacks.onTick?.(this.snapshot());
+  }
+
   stop(): void {
     if (this.running && !this.paused) {
       this.sync();
