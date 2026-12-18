@@ -1,156 +1,127 @@
+/* Matte, tactile board-game controls — subtle depth, clean borders, no glossy/plastic gloss */
 .btn {
-  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 0.42rem;
   font-family: var(--font-sans);
-  font-weight: 700;
-  font-size: 0.88rem;
+  font-weight: 600;
+  font-size: 0.875rem;
   line-height: 1.2;
-  letter-spacing: 0.01em;
-  border-radius: var(--radius-md);
-  padding: 0.56rem 0.92rem;
-  border: 1.5px solid transparent;
+  min-height: 38px;
+  padding: 0.48rem 0.86rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  box-shadow: var(--shadow-subtle);
   user-select: none;
   transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
     transform var(--dur-fast) var(--ease-out),
-    box-shadow var(--dur-fast) var(--ease-out),
-    filter var(--dur-fast) var(--ease-out),
     opacity var(--dur-fast) var(--ease-out);
 }
 
 .btn:hover:not(:disabled) {
-  filter: brightness(1.06);
-  transform: translateY(-1px);
+  filter: brightness(0.97);
 }
 
 .btn:active:not(:disabled) {
-  transform: translateY(2px);
+  transform: translateY(1px);
 }
 
 .btn:disabled {
-  opacity: 0.46;
-  filter: grayscale(0.28);
+  opacity: 0.45;
   cursor: not-allowed;
+  box-shadow: none;
 }
 
 .sm {
-  font-size: 0.8rem;
-  padding: 0.42rem 0.68rem;
-  border-radius: var(--radius-sm);
+  min-height: 34px;
+  font-size: 0.8125rem;
+  padding: 0.36rem 0.68rem;
 }
 
 .lg {
-  font-size: 0.98rem;
-  padding: 0.78rem 1.35rem;
+  min-height: 44px;
+  font-size: 0.96rem;
+  font-weight: 700;
+  padding: 0.68rem 1.25rem;
   border-radius: var(--radius-md);
 }
 
-/* Primary Emerald-Jade 2.5D Button */
 .primary {
-  background: linear-gradient(180deg, #329b73 0%, #226f51 100%);
-  border-color: #164b36;
-  color: #fffdf6;
-  box-shadow:
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.34),
-    0 3.5px 0 #144733,
-    0 5px 12px rgba(8, 22, 22, 0.25);
+  background: var(--accent-jade);
+  border-color: #1b5a44;
+  color: #fbfaf6;
 }
 
-.primary:active:not(:disabled) {
-  box-shadow:
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.22),
-    0 1px 0 #144733,
-    0 2px 5px rgba(8, 22, 22, 0.2);
+.primary:hover:not(:disabled) {
+  background: var(--accent-jade-hover);
+  filter: none;
 }
 
-/* Gold Imperial Action Button */
+/* Warm natural cedar primary for traditional Xiangqi highlight */
 .gold {
-  background: linear-gradient(180deg, #f7cf73 0%, #d89d34 100%);
-  border-color: #936211;
-  color: #2b1a07;
-  box-shadow:
-    inset 0 1.5px 0 rgba(255, 252, 232, 0.72),
-    0 3.5px 0 #8d5c0f,
-    0 5px 14px rgba(10, 20, 18, 0.28);
+  background: #9f6024;
+  border-color: #7d4919;
+  color: #fffdf8;
 }
 
-.gold:active:not(:disabled) {
-  box-shadow:
-    inset 0 1.5px 0 rgba(255, 252, 232, 0.45),
-    0 1px 0 #8d5c0f,
-    0 2px 5px rgba(10, 20, 18, 0.2);
+.gold:hover:not(:disabled) {
+  background: #88501c;
+  filter: none;
 }
 
-/* Tactile Warm Ivory Secondary Button (on light panel) */
 .secondary {
-  background: linear-gradient(180deg, #fffaf0 0%, #eddab2 100%);
-  border-color: #9f7c4a;
+  background: var(--surface-card);
+  border-color: var(--border-medium);
   color: var(--text-ink);
-  box-shadow:
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.85),
-    0 3px 0 #9e7944,
-    0 4px 8px rgba(40, 26, 12, 0.14);
 }
 
-.secondary:active:not(:disabled) {
-  box-shadow:
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.55),
-    0 1px 0 #9e7944,
-    0 2px 4px rgba(40, 26, 12, 0.12);
+.secondary:hover:not(:disabled) {
+  background: var(--surface-muted);
+  filter: none;
 }
 
-/* Dark Teal Utility Button (on dark atmospheric header) */
 .teal {
-  background: linear-gradient(180deg, #2d675c 0%, #1d4941 100%);
-  border-color: #0f2926;
+  background: rgba(25, 53, 47, 0.88);
+  border-color: var(--border-on-dark);
   color: var(--text-on-dark);
-  box-shadow:
-    inset 0 1px 0 rgba(246, 232, 199, 0.22),
-    0 3px 0 #0d2421,
-    0 4px 10px rgba(6, 18, 18, 0.3);
 }
 
-.teal:active:not(:disabled) {
-  box-shadow:
-    inset 0 1px 0 rgba(246, 232, 199, 0.14),
-    0 1px 0 #0d2421,
-    0 2px 4px rgba(6, 18, 18, 0.25);
+.teal:hover:not(:disabled) {
+  background: rgba(34, 70, 62, 0.96);
+  filter: none;
 }
 
-/* Vermilion Danger / Resign Button */
 .danger {
-  background: linear-gradient(180deg, #e16453 0%, #bc3b2b 100%);
-  border-color: #7d2117;
-  color: #fff9f6;
-  box-shadow:
-    inset 0 1.5px 0 rgba(255, 224, 218, 0.35),
-    0 3.5px 0 #7b2016,
-    0 5px 10px rgba(24, 10, 8, 0.22);
+  background: var(--accent-vermilion);
+  border-color: #8b2017;
+  color: #fffaf8;
 }
 
-.danger:active:not(:disabled) {
-  box-shadow:
-    inset 0 1.5px 0 rgba(255, 224, 218, 0.22),
-    0 1px 0 #7b2016,
-    0 2px 4px rgba(24, 10, 8, 0.18);
+.danger:hover:not(:disabled) {
+  background: var(--accent-vermilion-hover);
+  filter: none;
 }
 
-/* Soft Vermilion (for compact secondary danger controls inside ivory panel) */
 .dangerSoft {
-  background: linear-gradient(180deg, #fde8e4 0%, #f5c3ba 100%);
-  border-color: #b54537;
-  color: #8f2317;
-  box-shadow:
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.72),
-    0 3px 0 #ad3d2f,
-    0 4px 8px rgba(40, 18, 12, 0.12);
+  background: var(--accent-vermilion-soft);
+  border-color: rgba(184, 48, 37, 0.35);
+  color: #8e2118;
 }
 
-.dangerSoft:active:not(:disabled) {
-  box-shadow:
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.48),
-    0 1px 0 #ad3d2f,
-    0 2px 4px rgba(40, 18, 12, 0.1);
+.dangerSoft:hover:not(:disabled) {
+  background: #f5d3ce;
+  filter: none;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .btn {
+    min-height: 44px;
+  }
+
+  .sm {
+    min-height: 40px;
+  }
 }

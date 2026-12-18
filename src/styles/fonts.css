@@ -1,0 +1,8 @@
+/* Self-hosted subset of Noto Serif SC (SIL Open Font License 1.1) for crisp Xiangqi & Banqi glyphs */
+@font-face {
+  font-family: 'Noto Serif SC Xiangqi';
+  font-style: normal;
+  font-weight: 700;
+  font-display: block;
+  src: url('../assets/fonts/noto-serif-sc-xiangqi-700.woff2') format('woff2');
+}
