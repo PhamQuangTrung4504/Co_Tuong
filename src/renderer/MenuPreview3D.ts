@@ -87,30 +87,49 @@ export class MenuPreview3D {
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
 
-    const hemi = new THREE.HemisphereLight(0xfffdf8, 0xcabaa2, 1.24);
+    const hemi = new THREE.HemisphereLight(0xfffcf4, 0x9b8972, 0.85);
     this.scene.add(hemi);
 
-    const key = new THREE.DirectionalLight(0xfffaf0, 1.04);
-    key.position.set(4.5, 13, 5.5);
+    const key = new THREE.DirectionalLight(0xfff7e6, 1.48);
+    key.position.set(5.2, 12.5, 6.2);
     key.castShadow = true;
     this.scene.add(key);
 
     this.boardTex = createBoardSurfaceTexture();
-    this.frameTex = createWoodGrainTexture('#614028', '#442b19', 256);
+    this.frameTex = createWoodGrainTexture('#5b3b24', '#3f2616', 256);
     this.pieceAssets = createPieceVisualAssets();
 
-    const baseGeo = new THREE.BoxGeometry(10.24, 0.13, 11.24);
-    const baseMat = new THREE.MeshStandardMaterial({ color: 0x3b2415, roughness: 0.78 });
+    const baseGeo = new THREE.BoxGeometry(10.36, 0.14, 11.36);
+    const baseMat = new THREE.MeshStandardMaterial({ color: 0x3a2314, roughness: 0.78 });
     const baseLip = new THREE.Mesh(baseGeo, baseMat);
-    baseLip.position.y = -0.34;
+    baseLip.position.y = -0.35;
     this.root.add(baseLip);
 
-    const frameGeo = new THREE.BoxGeometry(10.04, 0.28, 11.04);
-    const frameMat = new THREE.MeshStandardMaterial({ map: this.frameTex, roughness: 0.74 });
+    const frameGeo = new THREE.BoxGeometry(10.14, 0.3, 11.14);
+    const frameMat = new THREE.MeshStandardMaterial({
+      map: this.frameTex,
+      roughness: 0.7,
+      metalness: 0.02,
+    });
     const frame = new THREE.Mesh(frameGeo, frameMat);
-    frame.position.y = -0.145;
+    frame.position.y = -0.155;
     frame.receiveShadow = true;
     this.root.add(frame);
+
+    const railWidth = 0.27;
+    const railHeight = 0.066;
+    const nsRailGeo = new THREE.BoxGeometry(9.6 + railWidth * 2, railHeight, railWidth);
+    const ewRailGeo = new THREE.BoxGeometry(railWidth, railHeight, 10.6);
+    for (const [geo, rx, rz] of [
+      [nsRailGeo, 0, -5.3 - railWidth / 2],
+      [nsRailGeo, 0, 5.3 + railWidth / 2],
+      [ewRailGeo, -4.8 - railWidth / 2, 0],
+      [ewRailGeo, 4.8 + railWidth / 2, 0],
+    ] as const) {
+      const rail = new THREE.Mesh(geo, frameMat);
+      rail.position.set(rx, 0.002, rz);
+      this.root.add(rail);
+    }
 
     const boardGeo = new THREE.PlaneGeometry(9.6, 10.6);
     const boardMat = new THREE.MeshStandardMaterial({ map: this.boardTex, roughness: 0.76 });
@@ -120,7 +139,7 @@ export class MenuPreview3D {
     board.receiveShadow = true;
     this.root.add(board);
 
-    this.geos.push(baseGeo, frameGeo, boardGeo);
+    this.geos.push(baseGeo, frameGeo, nsRailGeo, ewRailGeo, boardGeo);
     this.mats.push(baseMat, frameMat, boardMat);
 
     const defs = mode === 'xiangqi' ? XIANGQI_SHOWCASE : BANQI_SHOWCASE;
@@ -132,7 +151,11 @@ export class MenuPreview3D {
         d.revealed ? d.type : null,
         d.revealed,
       );
-      handle.group.position.set(d.file - 4, PIECE_HEIGHT / 2 + 0.006, 4.5 - d.rank);
+      const px = d.file - 4;
+      const pz = 4.5 - d.rank;
+      handle.group.position.set(px, PIECE_HEIGHT / 2 + 0.004, pz);
+      handle.contactShadow.position.set(px + 0.025, 0.006, pz - 0.02);
+      this.root.add(handle.contactShadow);
       this.root.add(handle.group);
     });
 

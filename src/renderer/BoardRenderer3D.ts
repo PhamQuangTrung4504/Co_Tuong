@@ -44,8 +44,9 @@ export interface BoardInteractionCallbacks {
 
 const BOARD_SURFACE_W = 9.6;
 const BOARD_SURFACE_D = 10.6;
-const BOARD_THICKNESS = 0.4;
-const BASE_PIECE_Y = PIECE_HEIGHT / 2 + 0.006;
+const BOARD_THICKNESS = 0.44;
+const BASE_PIECE_Y = PIECE_HEIGHT / 2 + 0.004;
+const SHADOW_Y = 0.006;
 
 export class BoardRenderer3D {
   private readonly container: HTMLElement;
@@ -53,6 +54,7 @@ export class BoardRenderer3D {
   private readonly camera: THREE.PerspectiveCamera;
   private readonly renderer: THREE.WebGLRenderer;
   private readonly boardGroup = new THREE.Group();
+  private readonly shadowsGroup = new THREE.Group();
   private readonly markersGroup = new THREE.Group();
   private readonly piecesGroup = new THREE.Group();
   private readonly effectsGroup = new THREE.Group();
@@ -134,14 +136,14 @@ export class BoardRenderer3D {
     this.renderer.domElement.style.height = '100%';
     this.renderer.domElement.style.touchAction = 'none';
 
-    // Natural diffused daylight + soft shadow without harsh contrast
-    const hemi = new THREE.HemisphereLight(0xfffdf8, 0xcabaa2, 1.24);
+    // Balanced 3-point lighting reveals turned wooden piece rims and dish depth cleanly
+    const hemi = new THREE.HemisphereLight(0xfffcf4, 0x9b8972, 0.82);
     this.scene.add(hemi);
 
-    this.dirLight = new THREE.DirectionalLight(0xfffaf0, 1.02);
-    this.dirLight.position.set(4.2, 15, 5.2);
+    this.dirLight = new THREE.DirectionalLight(0xfff7e6, 1.52);
+    this.dirLight.position.set(5.2, 12.5, 6.2);
     this.dirLight.castShadow = true;
-    this.dirLight.shadow.mapSize.set(1024, 1024);
+    this.dirLight.shadow.mapSize.set(2048, 2048);
     this.dirLight.shadow.camera.near = 2;
     this.dirLight.shadow.camera.far = 32;
     const d = 6.2;
@@ -149,22 +151,25 @@ export class BoardRenderer3D {
     this.dirLight.shadow.camera.right = d;
     this.dirLight.shadow.camera.top = d;
     this.dirLight.shadow.camera.bottom = -d;
-    this.dirLight.shadow.bias = -0.0005;
+    this.dirLight.shadow.bias = -0.0004;
+    this.dirLight.shadow.normalBias = 0.015;
+    this.dirLight.shadow.radius = 2.2;
     this.scene.add(this.dirLight);
     this.applyQualitySettings();
 
-    const fillLight = new THREE.DirectionalLight(0xd9ebe3, 0.36);
-    fillLight.position.set(-5.5, 9, -4.5);
+    const fillLight = new THREE.DirectionalLight(0xd2e8df, 0.36);
+    fillLight.position.set(-6, 7.5, -5);
     this.scene.add(fillLight);
 
     this.boardSurfaceTex = createBoardSurfaceTexture();
     this.boardShadowTex = createBoardShadowTexture();
-    this.walnutFrameTex = createWoodGrainTexture('#614028', '#442b19', 512);
+    this.walnutFrameTex = createWoodGrainTexture('#5b3b24', '#3f2616', 512);
     this.pieceAssets = createPieceVisualAssets();
 
     this.buildBoardPlinth();
 
     this.scene.add(this.boardGroup);
+    this.scene.add(this.shadowsGroup);
     this.scene.add(this.lastMoveGroup);
     this.scene.add(this.checkGroup);
     this.scene.add(this.markersGroup);
@@ -182,8 +187,8 @@ export class BoardRenderer3D {
   }
 
   private buildBoardPlinth(): void {
-    // Soft grounded shadow separating the wooden board from the backdrop
-    const dropShadowGeo = new THREE.PlaneGeometry(BOARD_SURFACE_W + 1.8, BOARD_SURFACE_D + 1.8);
+    // Layer 1: Wide soft ground shadow below the entire wooden assembly
+    const dropShadowGeo = new THREE.PlaneGeometry(BOARD_SURFACE_W + 2.2, BOARD_SURFACE_D + 2.2);
     const dropShadowMat = new THREE.MeshBasicMaterial({
       map: this.boardShadowTex,
       transparent: true,
@@ -191,50 +196,70 @@ export class BoardRenderer3D {
     });
     const dropShadowMesh = new THREE.Mesh(dropShadowGeo, dropShadowMat);
     dropShadowMesh.rotation.x = -Math.PI / 2;
-    dropShadowMesh.position.y = -BOARD_THICKNESS - 0.03;
+    dropShadowMesh.position.y = -BOARD_THICKNESS - 0.02;
     this.boardGroup.add(dropShadowMesh);
     this.disposableGeometries.push(dropShadowGeo);
     this.disposableMaterials.push(dropShadowMat);
 
-    // Subtle dark walnut lower plinth step
+    // Layer 2: Stepped dark roasted-walnut lower base
     const baseLipGeo = new THREE.BoxGeometry(
-      BOARD_SURFACE_W + 0.64,
-      0.13,
-      BOARD_SURFACE_D + 0.64,
+      BOARD_SURFACE_W + 0.8,
+      0.15,
+      BOARD_SURFACE_D + 0.8,
     );
     const baseLipMat = new THREE.MeshStandardMaterial({
-      color: 0x3b2415,
+      color: 0x3a2314,
       roughness: 0.78,
       metalness: 0.01,
     });
     const baseLipMesh = new THREE.Mesh(baseLipGeo, baseLipMat);
-    baseLipMesh.position.y = -BOARD_THICKNESS + 0.065;
+    baseLipMesh.position.y = -BOARD_THICKNESS + 0.075;
     baseLipMesh.receiveShadow = true;
     this.boardGroup.add(baseLipMesh);
     this.disposableGeometries.push(baseLipGeo);
     this.disposableMaterials.push(baseLipMat);
 
-    // Clean matte walnut board frame sitting strictly below playing surface
-    const upperFrameH = BOARD_THICKNESS - 0.12;
+    // Layer 3: Structural walnut body + 4 raised outer perimeter frame rails (no overlap on board surface)
+    const upperFrameH = BOARD_THICKNESS - 0.14;
     const frameGeo = new THREE.BoxGeometry(
-      BOARD_SURFACE_W + 0.44,
+      BOARD_SURFACE_W + 0.56,
       upperFrameH,
-      BOARD_SURFACE_D + 0.44,
+      BOARD_SURFACE_D + 0.56,
     );
     const frameMat = new THREE.MeshStandardMaterial({
       map: this.walnutFrameTex,
-      roughness: 0.74,
-      metalness: 0.01,
+      roughness: 0.7,
+      metalness: 0.02,
     });
     const frameMesh = new THREE.Mesh(frameGeo, frameMat);
     frameMesh.position.y = -upperFrameH / 2 - 0.002;
     frameMesh.receiveShadow = true;
     frameMesh.castShadow = true;
     this.boardGroup.add(frameMesh);
-    this.disposableGeometries.push(frameGeo);
+
+    const railWidth = 0.28;
+    const railHeight = 0.07;
+    const nsRailGeo = new THREE.BoxGeometry(BOARD_SURFACE_W + railWidth * 2, railHeight, railWidth);
+    const ewRailGeo = new THREE.BoxGeometry(railWidth, railHeight, BOARD_SURFACE_D);
+    const railOffsetW = BOARD_SURFACE_W / 2 + railWidth / 2;
+    const railOffsetD = BOARD_SURFACE_D / 2 + railWidth / 2;
+    for (const [geo, rx, rz] of [
+      [nsRailGeo, 0, -railOffsetD],
+      [nsRailGeo, 0, railOffsetD],
+      [ewRailGeo, -railOffsetW, 0],
+      [ewRailGeo, railOffsetW, 0],
+    ] as const) {
+      const rail = new THREE.Mesh(geo, frameMat);
+      rail.position.set(rx, 0.002, rz);
+      rail.castShadow = true;
+      rail.receiveShadow = true;
+      this.boardGroup.add(rail);
+    }
+
+    this.disposableGeometries.push(frameGeo, nsRailGeo, ewRailGeo);
     this.disposableMaterials.push(frameMat);
 
-    // Unobstructed matte light-oak playing surface
+    // Layer 4 & 5: Unobstructed matte light-oak playing surface with engraved grid texture
     const surfaceGeo = new THREE.PlaneGeometry(BOARD_SURFACE_W, BOARD_SURFACE_D);
     const surfaceMat = new THREE.MeshStandardMaterial({
       map: this.boardSurfaceTex,
@@ -248,6 +273,16 @@ export class BoardRenderer3D {
     this.boardGroup.add(this.boardPlaneMesh);
     this.disposableGeometries.push(surfaceGeo);
     this.disposableMaterials.push(surfaceMat);
+  }
+
+  private syncPieceShadow(handle: PieceMeshHandle, x: number, z: number, liftHeight = 0): void {
+    handle.contactShadow.position.set(
+      x + 0.028 + liftHeight * 0.08,
+      SHADOW_Y,
+      z - 0.02 + liftHeight * 0.04,
+    );
+    const s = 1 + liftHeight * 0.24;
+    handle.contactShadow.scale.set(s, s, 1);
   }
 
   private squareToWorld(sq: Square): THREE.Vector3 {
@@ -273,18 +308,18 @@ export class BoardRenderer3D {
     const tanHalfY = Math.tan(fovRad / 2);
     const tanHalfX = tanHalfY * aspect;
 
-    // Gentle 13.5 deg natural 2.5D tilt keeps board prominent (~85-90% stage height) without harsh foreshortening
-    const tiltRad = this.cameraAngle === 'top-down' ? 0.01 : THREE.MathUtils.degToRad(13.5);
+    // 16.5 deg natural 2.5D tilt clearly reveals turned piece height, raised rim, and frame rails
+    const tiltRad = this.cameraAngle === 'top-down' ? 0.01 : THREE.MathUtils.degToRad(16.5);
     const viewDir = new THREE.Vector3(0, Math.cos(tiltRad), Math.sin(tiltRad)).normalize();
-    const target = new THREE.Vector3(0, -0.03, 0.02);
+    const target = new THREE.Vector3(0, -0.02, 0.02);
 
     const worldUp = new THREE.Vector3(0, 1, 0);
     const forward = viewDir.clone().negate();
     const right = new THREE.Vector3().crossVectors(forward, worldUp).normalize();
     const camUp = new THREE.Vector3().crossVectors(right, forward).normalize();
 
-    const halfW = BOARD_SURFACE_W / 2 + 0.34;
-    const halfD = BOARD_SURFACE_D / 2 + 0.34;
+    const halfW = BOARD_SURFACE_W / 2 + 0.42;
+    const halfD = BOARD_SURFACE_D / 2 + 0.42;
     const fillRatio = aspect < 0.78 ? 0.96 : 0.955;
 
     let requiredDist = 12;
@@ -319,6 +354,7 @@ export class BoardRenderer3D {
       if (sq) {
         const pos = this.squareToWorld(sq);
         handle.group.position.set(pos.x, BASE_PIECE_Y, pos.z);
+        this.syncPieceShadow(handle, pos.x, pos.z, 0);
       }
     }
     this.rebuildSelectionAndMarkers();
@@ -357,7 +393,7 @@ export class BoardRenderer3D {
     const maxDpr = effective === 'high' ? 2 : effective === 'medium' ? 1.5 : 1;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
 
-    const shadowRes = effective === 'high' ? 1536 : effective === 'medium' ? 1024 : 512;
+    const shadowRes = effective === 'high' ? 2048 : effective === 'medium' ? 1024 : 512;
     if (this.dirLight && this.dirLight.shadow.mapSize.x !== shadowRes) {
       this.dirLight.shadow.mapSize.set(shadowRes, shadowRes);
       this.dirLight.shadow.map?.dispose();
@@ -381,6 +417,7 @@ export class BoardRenderer3D {
     this.anim.clearAll();
     for (const handle of this.pieceMap.values()) {
       this.piecesGroup.remove(handle.group);
+      this.shadowsGroup.remove(handle.contactShadow);
     }
     this.pieceMap.clear();
     this.pieceSquareMap.clear();
@@ -395,7 +432,9 @@ export class BoardRenderer3D {
       );
       const pos = this.squareToWorld(item.square);
       handle.group.position.copy(pos);
+      this.syncPieceShadow(handle, pos.x, pos.z, 0);
       this.piecesGroup.add(handle.group);
+      this.shadowsGroup.add(handle.contactShadow);
       this.pieceMap.set(item.id, handle);
       this.pieceSquareMap.set(item.id, { ...item.square });
 
@@ -406,8 +445,10 @@ export class BoardRenderer3D {
         this.anim.add(`spawn-${item.id}`, 220 + delay, (p) => {
           const localP = Math.max(0, (p * (220 + delay) - delay) / 220);
           const e = easeOutCubic(Math.min(1, localP));
-          handle.group.position.y = BASE_PIECE_Y + 0.45 * (1 - e);
+          const lift = 0.45 * (1 - e);
+          handle.group.position.y = BASE_PIECE_Y + lift;
           handle.group.scale.setScalar(0.82 + 0.18 * e);
+          this.syncPieceShadow(handle, pos.x, pos.z, lift);
         });
       }
     });
@@ -442,6 +483,7 @@ export class BoardRenderer3D {
       if (capHandle) {
         this.pieceMap.delete(payload.capturedId);
         this.pieceSquareMap.delete(payload.capturedId);
+        this.shadowsGroup.remove(capHandle.contactShadow);
         this.anim.add(
           `cap-${payload.capturedId}`,
           220,
@@ -471,8 +513,9 @@ export class BoardRenderer3D {
         const e = easeInOutCubic(p);
         const x = THREE.MathUtils.lerp(startVec.x, targetVec.x, e);
         const z = THREE.MathUtils.lerp(startVec.z, targetVec.z, e);
-        const arcY = BASE_PIECE_Y + Math.sin(p * Math.PI) * peakLift;
-        moving.group.position.set(x, arcY, z);
+        const lift = Math.sin(p * Math.PI) * peakLift;
+        moving.group.position.set(x, BASE_PIECE_Y + lift, z);
+        this.syncPieceShadow(moving, x, z, lift);
 
         if (isFlip) {
           moving.group.rotation.z = THREE.MathUtils.lerp(startRotZ, targetRotZ, e);
@@ -481,6 +524,7 @@ export class BoardRenderer3D {
       () => {
         moving.group.position.copy(targetVec);
         moving.group.rotation.z = 0;
+        this.syncPieceShadow(moving, targetVec.x, targetVec.z, 0);
         AnimationController.createRingRipple(
           this.effectsGroup,
           targetVec.x,
@@ -533,13 +577,16 @@ export class BoardRenderer3D {
         sq.rank === this.selectedSquare.rank;
       const isHovered = id === this.hoveredPieceId;
       if (!this.anim.hasActive()) {
-        handle.group.position.y = BASE_PIECE_Y + (isSelected ? 0.13 : isHovered ? 0.04 : 0);
+        const lift = isSelected ? 0.13 : isHovered ? 0.04 : 0;
+        handle.group.position.y = BASE_PIECE_Y + lift;
+        const pos = this.squareToWorld(sq);
+        this.syncPieceShadow(handle, pos.x, pos.z, lift);
       }
     }
 
     if (this.selectedSquare) {
       const center = this.squareToWorld(this.selectedSquare);
-      const geo = new THREE.RingGeometry(0.395, 0.465, 44);
+      const geo = new THREE.RingGeometry(0.41, 0.48, 44);
       const mat = new THREE.MeshBasicMaterial({
         color: 0x247357,
         transparent: true,
@@ -557,7 +604,7 @@ export class BoardRenderer3D {
       const pos = this.squareToWorld(move.to);
       const isCap = this.captureSet.has(`${move.to.file},${move.to.rank}`);
       if (isCap) {
-        const geo = new THREE.RingGeometry(0.365, 0.45, 36);
+        const geo = new THREE.RingGeometry(0.38, 0.465, 36);
         const mat = new THREE.MeshBasicMaterial({
           color: 0xb83025,
           transparent: true,
@@ -569,7 +616,7 @@ export class BoardRenderer3D {
         ring.position.set(pos.x, 0.016, pos.z);
         this.markersGroup.add(ring);
       } else {
-        const geo = new THREE.CircleGeometry(0.13, 24);
+        const geo = new THREE.CircleGeometry(0.135, 24);
         const mat = new THREE.MeshBasicMaterial({
           color: 0x247357,
           transparent: true,
@@ -591,7 +638,7 @@ export class BoardRenderer3D {
     }
     for (const sq of [move.from, move.to]) {
       const pos = this.squareToWorld(sq);
-      const geo = new THREE.RingGeometry(0.39, 0.44, 4);
+      const geo = new THREE.RingGeometry(0.405, 0.46, 4);
       const mat = new THREE.MeshBasicMaterial({
         color: 0x9b6b1c,
         transparent: true,
@@ -612,7 +659,7 @@ export class BoardRenderer3D {
 
     if (generalSquare) {
       const pos = this.squareToWorld(generalSquare);
-      const geo = new THREE.RingGeometry(0.41, 0.495, 40);
+      const geo = new THREE.RingGeometry(0.425, 0.51, 40);
       const mat = new THREE.MeshBasicMaterial({
         color: 0xb83025,
         transparent: true,
@@ -627,7 +674,7 @@ export class BoardRenderer3D {
 
     for (const sq of attackerSquares) {
       const pos = this.squareToWorld(sq);
-      const geo = new THREE.RingGeometry(0.4, 0.475, 40);
+      const geo = new THREE.RingGeometry(0.415, 0.49, 40);
       const mat = new THREE.MeshBasicMaterial({
         color: 0xd97706,
         transparent: true,
@@ -768,11 +815,10 @@ export class BoardRenderer3D {
       if (this.isDraggingActive) {
         const handle = this.pieceMap.get(this.draggingPieceId);
         if (handle) {
-          handle.group.position.set(
-            THREE.MathUtils.clamp(pt.x, -4.4, 4.4),
-            BASE_PIECE_Y + 0.24,
-            THREE.MathUtils.clamp(pt.z, -4.9, 4.9),
-          );
+          const cx = THREE.MathUtils.clamp(pt.x, -4.4, 4.4);
+          const cz = THREE.MathUtils.clamp(pt.z, -4.9, 4.9);
+          handle.group.position.set(cx, BASE_PIECE_Y + 0.24, cz);
+          this.syncPieceShadow(handle, cx, cz, 0.24);
           this.needsRender = true;
         }
         return;
@@ -836,6 +882,7 @@ export class BoardRenderer3D {
     if (handle && origSq) {
       const pos = this.squareToWorld(origSq);
       handle.group.position.copy(pos);
+      this.syncPieceShadow(handle, pos.x, pos.z, 0);
       this.rebuildSelectionAndMarkers();
       this.needsRender = true;
     }
@@ -846,7 +893,9 @@ export class BoardRenderer3D {
     const handle = this.pieceMap.get(this.draggingPieceId);
     const origSq = this.pieceSquareMap.get(this.draggingPieceId);
     if (handle && origSq) {
-      handle.group.position.copy(this.squareToWorld(origSq));
+      const pos = this.squareToWorld(origSq);
+      handle.group.position.copy(pos);
+      this.syncPieceShadow(handle, pos.x, pos.z, 0);
     }
     this.draggingPieceId = null;
     this.dragStartClient = null;
