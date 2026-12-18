@@ -2,10 +2,11 @@
   display: flex;
   flex-direction: column;
   flex: 1;
-  min-height: 0;
-  background: var(--surface-subtle);
-  border: 1px solid var(--border-subtle);
+  min-height: 120px;
+  border: 2px solid var(--border-ivory);
   border-radius: var(--radius-md);
+  background: #fffaf0;
+  box-shadow: inset 0 2px 6px rgba(83, 55, 31, 0.08);
   overflow: hidden;
 }
 
@@ -13,70 +14,81 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0.55rem 0.85rem;
-  font-size: 0.82rem;
-  font-weight: 600;
-  color: var(--text-secondary);
-  background: var(--surface-panel);
-  border-bottom: 1px solid var(--border-subtle);
+  padding: 0.44rem 0.72rem;
+  background: var(--surface-ivory-warm);
+  border-bottom: 1.5px solid var(--border-ivory);
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--text-ink);
 }
 
 .count {
-  font-family: var(--font-mono);
-  font-size: 0.78rem;
-  color: var(--accent-jade);
-  font-weight: 600;
+  font-weight: 700;
+  color: var(--accent-jade-dark);
+  background: var(--accent-jade-soft);
+  padding: 0.08rem 0.48rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
 }
 
 .scrollArea {
   flex: 1;
-  min-height: 0;
   overflow-y: auto;
-  padding: 0.35rem 0.65rem;
+  padding: 0.24rem 0.36rem;
+}
+
+.scrollArea::-webkit-scrollbar {
+  width: 6px;
+}
+
+.scrollArea::-webkit-scrollbar-thumb {
+  background: #c7b084;
+  border-radius: 999px;
 }
 
 .empty {
-  padding: 1.5rem 0.5rem;
+  padding: 1.2rem 0.6rem;
   text-align: center;
-  color: var(--text-muted);
-  font-size: 0.86rem;
+  color: var(--text-ink-muted);
+  font-size: 0.82rem;
+  font-weight: 500;
 }
 
 .table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.84rem;
+  font-size: 0.82rem;
 }
 
 .row:nth-child(even) {
-  background: rgba(255, 255, 255, 0.55);
+  background: rgba(235, 217, 178, 0.34);
 }
 
 .num {
-  width: 2.1rem;
-  padding: 0.36rem 0.25rem;
+  width: 2rem;
+  padding: 0.25rem 0.34rem;
+  color: var(--text-ink-muted);
   font-family: var(--font-mono);
-  font-size: 0.78rem;
-  color: var(--text-muted);
+  font-size: 0.74rem;
+  text-align: right;
 }
 
 .cell {
-  padding: 0.36rem 0.3rem;
-  width: 46%;
+  padding: 0.25rem 0.38rem;
+  font-weight: 600;
 }
 
 .redMove {
-  color: var(--accent-vermilion);
-  font-weight: 600;
+  color: #b82920;
 }
 
 .blackMove {
-  color: #1e293b;
-  font-weight: 600;
+  color: var(--text-ink);
 }
 
 .checkMove {
-  color: #9e1c14;
-  font-weight: 700;
-  text-decoration: underline dotted;
+  color: #b82920;
+  font-weight: 800;
+  text-decoration: underline;
+  text-decoration-color: rgba(184, 41, 32, 0.45);
 }

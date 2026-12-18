@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { useGameStore } from '../state/gameStore';
+import btn from './GameButton.module.css';
+import { IconBook, IconClose } from './Icons';
 import styles from './RulesModal.module.css';
 
 interface RuleSection {
@@ -243,14 +245,19 @@ export function RulesModal() {
     <div className={styles.backdrop} role="dialog" aria-modal="true" data-testid="rules-modal">
       <div className={styles.modal}>
         <header className={styles.header}>
-          <h3 className={styles.title}>Hướng dẫn &amp; Bộ Luật Kỳ Đạo</h3>
+          <div className={styles.headerTitle}>
+            <span className={styles.headerIcon}>
+              <IconBook size={18} />
+            </span>
+            <h3 className={styles.title}>Hướng dẫn &amp; Bộ Luật Kỳ Đạo</h3>
+          </div>
           <button
             type="button"
             className={styles.closeIcon}
             onClick={() => setRulesOpen(false)}
             aria-label="Đóng"
           >
-            ✕
+            <IconClose size={16} />
           </button>
         </header>
 
@@ -279,7 +286,7 @@ export function RulesModal() {
         <footer className={styles.footer}>
           <button
             type="button"
-            className={styles.primaryBtn}
+            className={`${btn.btn} ${btn.primary}`}
             onClick={() => setRulesOpen(false)}
             data-testid="rules-close-btn"
           >

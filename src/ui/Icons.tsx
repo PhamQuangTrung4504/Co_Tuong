@@ -202,3 +202,12 @@ export function IconTrophy({ size = 20, ...props }: IconProps) {
     </svg>
   );
 }
+
+export function IconClock({ size = 16, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <circle cx="12" cy="12" r="10" />
+      <polyline points="12 6 12 12 16 14" />
+    </svg>
+  );
+}

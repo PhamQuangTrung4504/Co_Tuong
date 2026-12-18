@@ -3,6 +3,8 @@ import { TIME_CONTROLS, TIME_CONTROL_ORDER, type TimeControlId } from '../config
 import type { GraphicsQuality } from '../persistence/settingsStore';
 import type { Color, RepetitionRule, TerminationReason } from '../rules/types';
 import { useGameStore } from '../state/gameStore';
+import btn from './GameButton.module.css';
+import { IconClose, IconFlag, IconSettings, IconTrophy, IconWarning } from './Icons';
 import styles from './Modals.module.css';
 
 function formatOutcomeHeadline(
@@ -120,39 +122,47 @@ export function Modals() {
       {confirmModal ? (
         <div className={styles.backdrop} role="dialog" aria-modal="true" data-testid="confirm-modal">
           <div className={styles.modal}>
-            <h3 className={styles.title}>
-              {confirmModal === 'resign'
-                ? 'Xác nhận đầu hàng'
-                : confirmModal === 'restart'
-                  ? 'Chơi lại từ đầu?'
-                  : 'Trở về màn hình chọn chế độ?'}
-            </h3>
-            <p className={styles.bodyText}>
-              {confirmModal === 'resign'
-                ? 'Nếu đầu hàng, ván đấu hiện tại sẽ kết thúc với phần thắng thuộc về AI.'
-                : 'Tiến trình ván cờ hiện tại sẽ được làm mới và đồng hồ đặt lại.'}
-            </p>
-            <div className={styles.footer}>
-              <button
-                type="button"
-                className={styles.secondaryBtn}
-                onClick={() => setConfirmModal(null)}
-                data-testid="confirm-cancel-btn"
-              >
-                Hủy
-              </button>
-              <button
-                type="button"
-                className={confirmModal === 'resign' ? styles.dangerBtn : styles.primaryBtn}
-                onClick={() => {
-                  if (confirmModal === 'resign') resignMatch();
-                  else if (confirmModal === 'restart') restartMatch();
-                  else returnToMenu();
-                }}
-                data-testid="confirm-ok-btn"
-              >
-                Xác nhận
-              </button>
+            <div className={styles.ribbonHeader}>
+              <span className={styles.ribbonIcon}>
+                {confirmModal === 'resign' ? <IconFlag size={18} /> : <IconWarning size={18} />}
+              </span>
+              <h3 className={styles.ribbonTitle}>
+                {confirmModal === 'resign'
+                  ? 'Xác nhận đầu hàng'
+                  : confirmModal === 'restart'
+                    ? 'Chơi lại từ đầu?'
+                    : 'Rời khỏi bàn cờ?'}
+              </h3>
+            </div>
+
+            <div className={styles.modalBody}>
+              <p className={styles.bodyText}>
+                {confirmModal === 'resign'
+                  ? 'Nếu đầu hàng, ván đấu hiện tại sẽ kết thúc ngay với phần thắng thuộc về AI.'
+                  : 'Tiến trình ván cờ hiện tại sẽ được làm mới và đồng hồ đặt lại.'}
+              </p>
+              <div className={styles.footer}>
+                <button
+                  type="button"
+                  className={`${btn.btn} ${btn.secondary}`}
+                  onClick={() => setConfirmModal(null)}
+                  data-testid="confirm-cancel-btn"
+                >
+                  Hủy bỏ
+                </button>
+                <button
+                  type="button"
+                  className={`${btn.btn} ${confirmModal === 'resign' ? btn.danger : btn.gold}`}
+                  onClick={() => {
+                    if (confirmModal === 'resign') resignMatch();
+                    else if (confirmModal === 'restart') restartMatch();
+                    else returnToMenu();
+                  }}
+                  data-testid="confirm-ok-btn"
+                >
+                  Xác nhận
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -162,36 +172,44 @@ export function Modals() {
         <div className={styles.backdrop} role="dialog" aria-modal="true" data-testid="result-modal">
           <div className={styles.modal}>
             <div
-              className={`${styles.resultBadge} ${
+              className={`${styles.resultBanner} ${
                 status.winner === playerColor
-                  ? styles.badgeWin
+                  ? styles.bannerWin
                   : status.winner === 'draw'
-                    ? styles.badgeDraw
-                    : styles.badgeLoss
+                    ? styles.bannerDraw
+                    : styles.bannerLoss
               }`}
             >
-              {outcomeText.badge}
+              <span className={styles.trophyWrap}>
+                <IconTrophy size={22} />
+              </span>
+              <span className={styles.resultBadgeText}>{outcomeText.badge}</span>
             </div>
-            <h3 className={styles.title}>{outcomeText.heading}</h3>
-            {outcomeText.detail ? <p className={styles.bodyText}>{outcomeText.detail}</p> : null}
-            <p className={styles.metaText}>Tổng số nước đã đi: {moveHistory.length} nửa nước</p>
-            <div className={styles.footer}>
-              <button
-                type="button"
-                className={styles.secondaryBtn}
-                onClick={returnToMenu}
-                data-testid="result-menu-btn"
-              >
-                Về màn hình chính
-              </button>
-              <button
-                type="button"
-                className={styles.primaryBtn}
-                onClick={restartMatch}
-                data-testid="result-rematch-btn"
-              >
-                Chơi ván mới
-              </button>
+
+            <div className={styles.modalBody}>
+              <h3 className={styles.title}>{outcomeText.heading}</h3>
+              {outcomeText.detail ? <p className={styles.bodyText}>{outcomeText.detail}</p> : null}
+              <div className={styles.statChip}>
+                Tổng số nước đã đi: <strong>{moveHistory.length}</strong> nửa nước
+              </div>
+              <div className={styles.footer}>
+                <button
+                  type="button"
+                  className={`${btn.btn} ${btn.secondary}`}
+                  onClick={returnToMenu}
+                  data-testid="result-menu-btn"
+                >
+                  Về màn hình chính
+                </button>
+                <button
+                  type="button"
+                  className={`${btn.btn} ${btn.gold}`}
+                  onClick={restartMatch}
+                  data-testid="result-rematch-btn"
+                >
+                  Chơi ván mới
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -199,97 +217,112 @@ export function Modals() {
 
       {settingsOpen ? (
         <div className={styles.backdrop} role="dialog" aria-modal="true" data-testid="settings-modal">
-          <div className={styles.modal}>
-            <h3 className={styles.title}>Cài đặt hệ thống</h3>
-
-            <div className={styles.formList}>
-              <label className={styles.formRow}>
-                <span>Độ khó AI mặc định</span>
-                <select
-                  value={settings.defaultDifficulty}
-                  onChange={(e) =>
-                    updateSettings({ defaultDifficulty: e.target.value as DifficultyId })
-                  }
-                >
-                  {DIFFICULTY_ORDER.map((id) => (
-                    <option key={id} value={id}>
-                      {DIFFICULTY_LEVELS[id].label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className={styles.formRow}>
-                <span>Chế độ thời gian (áp dụng ván mới)</span>
-                <select
-                  value={settings.timeControlId}
-                  onChange={(e) =>
-                    updateSettings({ timeControlId: e.target.value as TimeControlId })
-                  }
-                >
-                  {TIME_CONTROL_ORDER.map((id) => (
-                    <option key={id} value={id}>
-                      {TIME_CONTROLS[id].label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className={styles.formRow}>
-                <span>Chính sách lặp nước 3 lần</span>
-                <select
-                  value={settings.repetitionRule}
-                  onChange={(e) =>
-                    updateSettings({ repetitionRule: e.target.value as RepetitionRule })
-                  }
-                >
-                  <option value="asian-rules">Luật Á Châu (cấm chiếu dai / đuổi dai)</option>
-                  <option value="draw-on-repetition">Lặp 3 lần xử hòa</option>
-                </select>
-              </label>
-
-              <label className={styles.formRow}>
-                <span>Chất lượng bóng đổ 2.5D</span>
-                <select
-                  value={settings.graphicsQuality}
-                  onChange={(e) =>
-                    updateSettings({ graphicsQuality: e.target.value as GraphicsQuality })
-                  }
-                >
-                  <option value="high">Cao (Bóng đổ mịn, HiDPI)</option>
-                  <option value="medium">Trung bình (Cân bằng)</option>
-                  <option value="low">Nhẹ (Tiết kiệm pin)</option>
-                </select>
-              </label>
-
-              <label className={styles.checkRow}>
-                <input
-                  type="checkbox"
-                  checked={settings.soundEnabled}
-                  onChange={(e) => updateSettings({ soundEnabled: e.target.checked })}
-                />
-                <span>Bật âm thanh gỗ và cảnh báo giờ</span>
-              </label>
-
-              <label className={styles.checkRow}>
-                <input
-                  type="checkbox"
-                  checked={settings.reducedMotion}
-                  onChange={(e) => updateSettings({ reducedMotion: e.target.checked })}
-                />
-                <span>Giảm hiệu ứng chuyển động (Reduced Motion)</span>
-              </label>
-            </div>
-
-            <div className={styles.footer}>
+          <div className={`${styles.modal} ${styles.modalWide}`}>
+            <div className={styles.ribbonHeader}>
+              <span className={styles.ribbonIcon}>
+                <IconSettings size={18} />
+              </span>
+              <h3 className={styles.ribbonTitle}>Cài đặt hệ thống</h3>
               <button
                 type="button"
-                className={styles.primaryBtn}
+                className={styles.ribbonClose}
                 onClick={() => setSettingsOpen(false)}
-                data-testid="settings-close-btn"
+                aria-label="Đóng cài đặt"
               >
-                Đóng
+                <IconClose size={16} />
               </button>
+            </div>
+
+            <div className={styles.modalBody}>
+              <div className={styles.formList}>
+                <label className={styles.formRow}>
+                  <span>Độ khó AI mặc định</span>
+                  <select
+                    value={settings.defaultDifficulty}
+                    onChange={(e) =>
+                      updateSettings({ defaultDifficulty: e.target.value as DifficultyId })
+                    }
+                  >
+                    {DIFFICULTY_ORDER.map((id) => (
+                      <option key={id} value={id}>
+                        {DIFFICULTY_LEVELS[id].label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className={styles.formRow}>
+                  <span>Chế độ thời gian (ván mới)</span>
+                  <select
+                    value={settings.timeControlId}
+                    onChange={(e) =>
+                      updateSettings({ timeControlId: e.target.value as TimeControlId })
+                    }
+                  >
+                    {TIME_CONTROL_ORDER.map((id) => (
+                      <option key={id} value={id}>
+                        {TIME_CONTROLS[id].label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className={styles.formRow}>
+                  <span>Chính sách lặp nước 3 lần</span>
+                  <select
+                    value={settings.repetitionRule}
+                    onChange={(e) =>
+                      updateSettings({ repetitionRule: e.target.value as RepetitionRule })
+                    }
+                  >
+                    <option value="asian-rules">Luật Á Châu (cấm chiếu dai / đuổi dai)</option>
+                    <option value="draw-on-repetition">Lặp 3 lần xử hòa</option>
+                  </select>
+                </label>
+
+                <label className={styles.formRow}>
+                  <span>Chất lượng đồ họa 2.5D</span>
+                  <select
+                    value={settings.graphicsQuality}
+                    onChange={(e) =>
+                      updateSettings({ graphicsQuality: e.target.value as GraphicsQuality })
+                    }
+                  >
+                    <option value="high">Cao (Bóng đổ mịn, HiDPI)</option>
+                    <option value="medium">Trung bình (Cân bằng)</option>
+                    <option value="low">Nhẹ (Tiết kiệm pin)</option>
+                  </select>
+                </label>
+
+                <label className={styles.checkRow}>
+                  <input
+                    type="checkbox"
+                    checked={settings.soundEnabled}
+                    onChange={(e) => updateSettings({ soundEnabled: e.target.checked })}
+                  />
+                  <span>Bật âm thanh gõ quân gỗ &amp; cảnh báo giờ</span>
+                </label>
+
+                <label className={styles.checkRow}>
+                  <input
+                    type="checkbox"
+                    checked={settings.reducedMotion}
+                    onChange={(e) => updateSettings({ reducedMotion: e.target.checked })}
+                  />
+                  <span>Giảm hiệu ứng chuyển động (Reduced Motion)</span>
+                </label>
+              </div>
+
+              <div className={styles.footer}>
+                <button
+                  type="button"
+                  className={`${btn.btn} ${btn.primary}`}
+                  onClick={() => setSettingsOpen(false)}
+                  data-testid="settings-close-btn"
+                >
+                  Lưu &amp; Đóng
+                </button>
+              </div>
             </div>
           </div>
         </div>

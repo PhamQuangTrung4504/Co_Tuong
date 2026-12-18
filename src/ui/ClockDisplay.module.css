@@ -1,60 +1,92 @@
 .clockWrap {
   display: inline-flex;
   align-items: center;
-  gap: 0.7rem;
-  padding: 0.42rem 0.8rem;
+  gap: 0.65rem;
+  padding: 0.34rem 0.78rem;
   border-radius: var(--radius-md);
-  background: var(--surface-subtle);
-  border: 1px solid var(--border-subtle);
-  transition: border-color 0.2s ease, background 0.2s ease;
+  background: linear-gradient(180deg, #1b3d3b 0%, #102727 100%);
+  border: 2px solid #533923;
+  box-shadow:
+    inset 0 2px 5px rgba(0, 0, 0, 0.38),
+    0 1px 0 rgba(255, 252, 238, 0.65);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
 
 .active {
-  border-color: var(--accent-jade);
-  background: var(--accent-jade-soft);
+  border-color: var(--accent-gold);
+  box-shadow:
+    inset 0 2px 6px rgba(0, 0, 0, 0.32),
+    0 0 0 2px rgba(231, 184, 88, 0.28);
 }
 
 .warning {
-  border-color: var(--accent-amber);
-  background: var(--accent-amber-soft);
+  background: linear-gradient(180deg, #5d3d10 0%, #3d2607 100%);
+  border-color: #f0b144;
 }
 
 .critical {
-  border-color: var(--accent-vermilion);
-  background: var(--accent-vermilion-soft);
+  background: linear-gradient(180deg, #75231b 0%, #4b120d 100%);
+  border-color: #f27466;
+  box-shadow:
+    inset 0 2px 6px rgba(0, 0, 0, 0.35),
+    0 0 0 2px rgba(215, 84, 67, 0.38);
 }
 
 .block {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  line-height: 1.15;
+  min-width: 3.4rem;
 }
 
 .label {
-  font-size: 0.7rem;
-  font-weight: 600;
-  color: var(--text-muted);
+  font-size: 0.64rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #b7d2cb;
+  line-height: 1.1;
 }
 
 .value {
   font-family: var(--font-mono);
-  font-size: 1rem;
+  font-size: 1.04rem;
   font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  color: var(--text-primary);
+  color: #fcf4dc;
+  line-height: 1.18;
+}
+
+.warning .label {
+  color: #fde4b0;
 }
 
 .warning .value {
-  color: #925807;
+  color: #ffe29a;
+}
+
+.critical .label {
+  color: #ffd3cc;
 }
 
 .critical .value {
-  color: var(--accent-vermilion);
+  color: #fff2ef;
 }
 
 .divider {
   width: 1px;
   height: 1.75rem;
-  background: var(--border-strong);
+  background: rgba(231, 184, 88, 0.26);
+}
+
+@media (max-width: 600px) {
+  .clockWrap {
+    padding: 0.28rem 0.56rem;
+    gap: 0.45rem;
+  }
+
+  .value {
+    font-size: 0.92rem;
+  }
 }

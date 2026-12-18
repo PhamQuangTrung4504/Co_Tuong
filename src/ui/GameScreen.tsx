@@ -5,8 +5,28 @@ import { BoardRenderer3D } from '../renderer/BoardRenderer3D';
 import { oppositeColor, type Color, type PieceType } from '../rules/types';
 import { useGameStore, type CapturedTrayItem } from '../state/gameStore';
 import { ClockDisplay } from './ClockDisplay';
-import { MoveHistory } from './MoveHistory';
+import btn from './GameButton.module.css';
 import styles from './GameScreen.module.css';
+import {
+  IconArrowLeft,
+  IconBook,
+  IconCamera,
+  IconClose,
+  IconFlag,
+  IconHandshake,
+  IconHint,
+  IconInfo,
+  IconPause,
+  IconPlay,
+  IconRestart,
+  IconSettings,
+  IconShieldAlert,
+  IconUndo,
+  IconVolumeOff,
+  IconVolumeOn,
+  IconWarning,
+} from './Icons';
+import { MoveHistory } from './MoveHistory';
 
 const HANZI_MAP: Record<Color, Record<PieceType, string>> = {
   w: { k: '帥', a: '仕', b: '相', n: '傌', r: '俥', c: '炮', p: '兵' },
@@ -15,7 +35,7 @@ const HANZI_MAP: Record<Color, Record<PieceType, string>> = {
 
 function CapturedStrip({ items }: { items: CapturedTrayItem[] }) {
   if (items.length === 0) {
-    return <span className={styles.noCaptures}>Chưa ăn quân</span>;
+    return <span className={styles.noCaptures}>Chưa bắt quân</span>;
   }
   return (
     <div className={styles.capturedStrip}>
@@ -111,7 +131,7 @@ export function GameScreen() {
   return (
     <div className={styles.layout} data-testid="game-screen">
       <section className={styles.arena}>
-        {/* Opponent HUD */}
+        {/* Opponent Plaque */}
         <header className={`${styles.playerBar} ${isAiTurn ? styles.barActive : ''}`}>
           <div className={styles.identity}>
             <div
@@ -131,7 +151,8 @@ export function GameScreen() {
                 </span>
                 {aiThinking ? (
                   <span className={styles.thinkingBadge} data-testid="ai-thinking">
-                    Đang tính toán…
+                    <span className={styles.pulseDot} aria-hidden="true" />
+                    <span>Đang tính toán…</span>
                   </span>
                 ) : null}
               </div>
@@ -148,7 +169,7 @@ export function GameScreen() {
                 ) : (
                   <span className={styles.telemetry}>{engineStatus.detail}</span>
                 )}
-                <span className={styles.sep}>·</span>
+                <span className={styles.sep}>•</span>
                 <CapturedStrip items={aiCaptures} />
               </div>
             </div>
@@ -157,7 +178,7 @@ export function GameScreen() {
           <ClockDisplay color={aiColor} snapshot={clockSnapshot} isActive={isAiTurn} />
         </header>
 
-        {/* 2.5D Board Viewport */}
+        {/* Center 2.5D Board Viewport */}
         <div className={styles.boardStage}>
           <div className={styles.canvasHost} ref={boardHostRef} data-testid="board-3d-host" />
 
@@ -174,8 +195,14 @@ export function GameScreen() {
               role="alert"
               data-testid="illegal-move-popup"
             >
-              <span className={styles.warnIcon} aria-hidden="true">
-                {warningAlert.severity === 'info' ? 'ⓘ' : '⚠'}
+              <span className={styles.warnIcon}>
+                {warningAlert.severity === 'error' ? (
+                  <IconShieldAlert size={19} />
+                ) : warningAlert.severity === 'warning' ? (
+                  <IconWarning size={19} />
+                ) : (
+                  <IconInfo size={19} />
+                )}
               </span>
               <div className={styles.warnContent}>
                 <strong className={styles.warnTitle}>{warningAlert.title}</strong>
@@ -187,14 +214,15 @@ export function GameScreen() {
                 onClick={dismissWarning}
                 aria-label="Đóng thông báo"
               >
-                ✕
+                <IconClose size={15} />
               </button>
             </div>
           ) : null}
 
           {checkBannerVisible && !status.over && !warningAlert ? (
             <div className={styles.checkBanner} role="status" data-testid="check-banner">
-              CHIẾU TƯỚNG
+              <IconShieldAlert size={17} />
+              <span>CHIẾU TƯỚNG</span>
             </div>
           ) : null}
 
@@ -209,7 +237,7 @@ export function GameScreen() {
               className={styles.pieceTooltip}
               style={{
                 left: `${hoveredPieceTooltip.clientX + 14}px`,
-                top: `${Math.max(12, hoveredPieceTooltip.clientY - 38)}px`,
+                top: `${Math.max(12, hoveredPieceTooltip.clientY - 40)}px`,
               }}
               data-testid="piece-tooltip"
             >
@@ -221,22 +249,26 @@ export function GameScreen() {
           {paused && !status.over ? (
             <div className={styles.pauseOverlay} data-testid="pause-overlay">
               <div className={styles.pauseBox}>
-                <h3>Đã tạm dừng</h3>
-                <p>Đồng hồ đang dừng. Nhấn Tiếp tục để tiếp tục ván đấu.</p>
+                <div className={styles.pauseIcon}>
+                  <IconPause size={24} />
+                </div>
+                <h3>Trận đấu đang tạm dừng</h3>
+                <p>Đồng hồ đã dừng lại. Nhấn Tiếp tục để trở lại ván cờ.</p>
                 <button
                   type="button"
-                  className={styles.resumeBtn}
+                  className={`${btn.btn} ${btn.gold} ${btn.lg}`}
                   onClick={togglePause}
                   data-testid="resume-btn"
                 >
-                  Tiếp tục ván đấu
+                  <IconPlay size={16} />
+                  <span>Tiếp tục ván đấu</span>
                 </button>
               </div>
             </div>
           ) : null}
         </div>
 
-        {/* Player HUD */}
+        {/* Player Plaque */}
         <footer className={`${styles.playerBar} ${isPlayerTurn ? styles.barActive : ''}`}>
           <div className={styles.identity}>
             <div
@@ -267,10 +299,10 @@ export function GameScreen() {
         </footer>
       </section>
 
-      {/* Side Control Rail */}
+      {/* Right Walnut & Ivory Game Console */}
       <aside className={styles.sidebar}>
         <div className={styles.sideHeader}>
-          <div>
+          <div className={styles.sideModeMeta}>
             <div className={styles.sideMode}>
               {mode === 'xiangqi' ? 'Cờ Tướng' : 'Cờ Úp'}
             </div>
@@ -280,7 +312,7 @@ export function GameScreen() {
           </div>
           <button
             type="button"
-            className={styles.backBtn}
+            className={`${btn.btn} ${btn.sm} ${btn.secondary}`}
             onClick={() => {
               if (status.over || moveHistory.length === 0) {
                 returnToMenu();
@@ -290,113 +322,126 @@ export function GameScreen() {
             }}
             data-testid="back-menu-btn"
           >
-            Chọn chế độ
+            <IconArrowLeft size={14} />
+            <span>Chọn chế độ</span>
           </button>
         </div>
 
-        <MoveHistory moves={moveHistory} />
+        <div className={styles.sideBody}>
+          <MoveHistory moves={moveHistory} />
 
-        <div className={styles.actionsGrid}>
-          <button
-            type="button"
-            className={styles.actionBtn}
-            onClick={requestHint}
-            disabled={!isPlayerTurn || paused || aiThinking || isAnimating || hintLoading}
-            data-testid="hint-btn"
-          >
-            {hintLoading ? 'Đang tìm…' : 'Gợi ý'}
-          </button>
+          <div className={styles.actionsGrid}>
+            <button
+              type="button"
+              className={`${btn.btn} ${btn.primary} ${styles.actionBtn}`}
+              onClick={requestHint}
+              disabled={!isPlayerTurn || paused || aiThinking || isAnimating || hintLoading}
+              data-testid="hint-btn"
+            >
+              <IconHint size={15} />
+              <span>{hintLoading ? 'Đang tìm…' : 'Gợi ý'}</span>
+            </button>
 
-          <button
-            type="button"
-            className={styles.actionBtn}
-            onClick={undoLastTurn}
-            disabled={!canUndo || paused || aiThinking || isAnimating || status.over}
-            title={undoBlockedReason ?? 'Quay lại trước lượt đi của bạn'}
-            data-testid="undo-btn"
-          >
-            Đi lại
-          </button>
+            <button
+              type="button"
+              className={`${btn.btn} ${btn.secondary} ${styles.actionBtn}`}
+              onClick={undoLastTurn}
+              disabled={!canUndo || paused || aiThinking || isAnimating || status.over}
+              title={undoBlockedReason ?? 'Quay lại trước lượt đi của bạn'}
+              data-testid="undo-btn"
+            >
+              <IconUndo size={15} />
+              <span>Đi lại</span>
+            </button>
 
-          <button
-            type="button"
-            className={styles.actionBtn}
-            onClick={offerDraw}
-            disabled={status.over || paused || aiThinking || isAnimating}
-            data-testid="draw-btn"
-          >
-            Cầu hòa
-          </button>
+            <button
+              type="button"
+              className={`${btn.btn} ${btn.secondary} ${styles.actionBtn}`}
+              onClick={offerDraw}
+              disabled={status.over || paused || aiThinking || isAnimating}
+              data-testid="draw-btn"
+            >
+              <IconHandshake size={15} />
+              <span>Cầu hòa</span>
+            </button>
 
-          <button
-            type="button"
-            className={styles.actionBtn}
-            onClick={togglePause}
-            disabled={status.over}
-            data-testid="pause-btn"
-          >
-            {paused ? 'Tiếp tục' : 'Tạm dừng'}
-          </button>
+            <button
+              type="button"
+              className={`${btn.btn} ${btn.secondary} ${styles.actionBtn}`}
+              onClick={togglePause}
+              disabled={status.over}
+              data-testid="pause-btn"
+            >
+              {paused ? <IconPlay size={15} /> : <IconPause size={15} />}
+              <span>{paused ? 'Tiếp tục' : 'Tạm dừng'}</span>
+            </button>
 
-          <button
-            type="button"
-            className={styles.actionBtn}
-            onClick={() => {
-              if (status.over || moveHistory.length === 0) {
-                restartMatch();
-              } else {
-                setConfirmModal('restart');
-              }
-            }}
-            data-testid="restart-btn"
-          >
-            Chơi lại
-          </button>
+            <button
+              type="button"
+              className={`${btn.btn} ${btn.secondary} ${styles.actionBtn}`}
+              onClick={() => {
+                if (status.over || moveHistory.length === 0) {
+                  restartMatch();
+                } else {
+                  setConfirmModal('restart');
+                }
+              }}
+              data-testid="restart-btn"
+            >
+              <IconRestart size={15} />
+              <span>Chơi lại</span>
+            </button>
 
-          <button
-            type="button"
-            className={`${styles.actionBtn} ${styles.dangerBtn}`}
-            onClick={() => setConfirmModal('resign')}
-            disabled={status.over}
-            data-testid="resign-btn"
-          >
-            Đầu hàng
-          </button>
-        </div>
+            <button
+              type="button"
+              className={`${btn.btn} ${btn.dangerSoft} ${styles.actionBtn}`}
+              onClick={() => setConfirmModal('resign')}
+              disabled={status.over}
+              data-testid="resign-btn"
+            >
+              <IconFlag size={15} />
+              <span>Đầu hàng</span>
+            </button>
+          </div>
 
-        <div className={styles.utilityRow}>
-          <button
-            type="button"
-            className={styles.utilBtn}
-            onClick={toggleSound}
-            data-testid="sound-toggle-btn"
-          >
-            {settings.soundEnabled ? 'Âm thanh: Bật' : 'Âm thanh: Tắt'}
-          </button>
-          <button
-            type="button"
-            className={styles.utilBtn}
-            onClick={toggleCameraAngle}
-            data-testid="camera-toggle-btn"
-          >
-            {settings.cameraAngle === 'classic-3d' ? 'Góc nhìn: 2.5D' : 'Góc nhìn: Phẳng'}
-          </button>
-          <button
-            type="button"
-            className={styles.utilBtn}
-            onClick={() => setSettingsOpen(true)}
-            data-testid="game-settings-btn"
-          >
-            Cài đặt
-          </button>
-          <button
-            type="button"
-            className={styles.utilBtn}
-            onClick={() => setRulesOpen(true)}
-            data-testid="game-rules-btn"
-          >
-            Luật chơi
-          </button>
+          <div className={styles.utilityRow}>
+            <button
+              type="button"
+              className={`${btn.btn} ${btn.sm} ${btn.secondary} ${styles.utilBtn}`}
+              onClick={toggleSound}
+              data-testid="sound-toggle-btn"
+            >
+              {settings.soundEnabled ? <IconVolumeOn size={14} /> : <IconVolumeOff size={14} />}
+              <span>{settings.soundEnabled ? 'Âm thanh: Bật' : 'Âm thanh: Tắt'}</span>
+            </button>
+            <button
+              type="button"
+              className={`${btn.btn} ${btn.sm} ${btn.secondary} ${styles.utilBtn}`}
+              onClick={toggleCameraAngle}
+              data-testid="camera-toggle-btn"
+            >
+              <IconCamera size={14} />
+              <span>{settings.cameraAngle === 'classic-3d' ? 'Góc nhìn: 2.5D' : 'Góc nhìn: Phẳng'}</span>
+            </button>
+            <button
+              type="button"
+              className={`${btn.btn} ${btn.sm} ${btn.secondary} ${styles.utilBtn}`}
+              onClick={() => setSettingsOpen(true)}
+              data-testid="game-settings-btn"
+            >
+              <IconSettings size={14} />
+              <span>Cài đặt</span>
+            </button>
+            <button
+              type="button"
+              className={`${btn.btn} ${btn.sm} ${btn.secondary} ${styles.utilBtn}`}
+              onClick={() => setRulesOpen(true)}
+              data-testid="game-rules-btn"
+            >
+              <IconBook size={14} />
+              <span>Luật chơi</span>
+            </button>
+          </div>
         </div>
       </aside>
     </div>
