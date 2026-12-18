@@ -1,0 +1,427 @@
+import {
+  oppositeColor,
+  squareIndex,
+  type Color,
+  type GameStatus,
+  type Move,
+  type PieceType,
+  type RepetitionRule,
+  type Square,
+  type TerminationReason,
+} from '../types';
+import { moveToUcci, ucciToMove } from '../xiangqi/board';
+import { formatXiangqiNotation } from '../xiangqi/rules';
+import {
+  applyBanqiMoveToBoard,
+  generateBanqiLegalMoves,
+  generateBanqiLegalMovesFrom,
+  isBanqiInCheck,
+  isBanqiMoveLegal,
+  toPublicBanqiBoard,
+} from './moveGen';
+import { BANQI_NON_KING_POOL, createInitialBanqiBoard } from './setup';
+import type {
+  BanqiMoveRecord,
+  BanqiPiece,
+  HiddenPoolCounts,
+  PublicBanqiView,
+} from './types';
+
+interface BanqiSnapshot {
+  board: (BanqiPiece | null)[];
+  turn: Color;
+  halfmoveClock: number;
+  fullmoveNumber: number;
+  positionKey: string;
+  captured: PublicBanqiView['captured'];
+}
+
+function cloneCaptured(cap: PublicBanqiView['captured']): PublicBanqiView['captured'] {
+  return {
+    w: cap.w.map((item) => ({ ...item })),
+    b: cap.b.map((item) => ({ ...item })),
+  };
+}
+
+function emptyPoolCounts(): HiddenPoolCounts {
+  return { r: 0, n: 0, c: 0, a: 0, b: 0, p: 0 };
+}
+
+function computePublicPositionKey(
+  board: ReadonlyArray<BanqiPiece | null>,
+  turn: Color,
+): string {
+  const parts: string[] = [turn];
+  for (let i = 0; i < 90; i++) {
+    const p = board[i];
+    if (!p) {
+      parts.push('.');
+    } else if (!p.revealed) {
+      parts.push(`${p.color}?${p.slotType}`);
+    } else {
+      parts.push(`${p.color}${p.actualType}`);
+    }
+  }
+  return parts.join('');
+}
+
+export class BanqiGame {
+  private board: (BanqiPiece | null)[];
+  private turn: Color = 'w';
+  private halfmoveClock = 0;
+  private fullmoveNumber = 1;
+  private captured: PublicBanqiView['captured'] = { w: [], b: [] };
+  private readonly history: BanqiMoveRecord[] = [];
+  private readonly snapshots: BanqiSnapshot[] = [];
+  private readonly keyCounts = new Map<string, number>();
+  private readonly positionKeys: string[] = [];
+  private readonly repetitionRule: RepetitionRule;
+  private forcedStatus: GameStatus | null = null;
+  private cachedStatus: GameStatus | null = null;
+
+  constructor(rng?: () => number, repetitionRule: RepetitionRule = 'asian-rules') {
+    this.board = createInitialBanqiBoard(rng);
+    this.repetitionRule = repetitionRule;
+    const key = computePublicPositionKey(this.board, this.turn);
+    this.keyCounts.set(key, 1);
+    this.positionKeys.push(key);
+  }
+
+  get currentTurn(): Color {
+    return this.turn;
+  }
+
+  get moves(): ReadonlyArray<BanqiMoveRecord> {
+    return this.history;
+  }
+
+  get lastMove(): BanqiMoveRecord | null {
+    return this.history[this.history.length - 1] ?? null;
+  }
+
+  getPublicView(): PublicBanqiView {
+    const hiddenPool: Record<Color, HiddenPoolCounts> = {
+      w: emptyPoolCounts(),
+      b: emptyPoolCounts(),
+    };
+
+    for (const pieceType of BANQI_NON_KING_POOL) {
+      hiddenPool.w[pieceType]++;
+      hiddenPool.b[pieceType]++;
+    }
+
+    // Subtract publicly revealed pieces on the board
+    for (const p of this.board) {
+      if (!p || !p.revealed || p.actualType === 'k') continue;
+      const t = p.actualType as Exclude<PieceType, 'k'>;
+      hiddenPool[p.color][t] = Math.max(0, hiddenPool[p.color][t] - 1);
+    }
+
+    // Subtract publicly captured pieces (capturing reveals identity!)
+    for (const color of ['w', 'b'] as const) {
+      for (const cap of this.captured[color]) {
+        if (cap.actualType === 'k') continue;
+        const t = cap.actualType as Exclude<PieceType, 'k'>;
+        hiddenPool[color][t] = Math.max(0, hiddenPool[color][t] - 1);
+      }
+    }
+
+    return {
+      board: toPublicBanqiBoard(this.board),
+      turn: this.turn,
+      halfmoveClock: this.halfmoveClock,
+      fullmoveNumber: this.fullmoveNumber,
+      hiddenPool,
+      captured: cloneCaptured(this.captured),
+      recentPositionKeys: this.positionKeys.slice(-16),
+    };
+  }
+
+  /**
+   * Authoritative board state for UI rendering of the user's own or revealed pieces.
+   * For unrevealed pieces, the UI still only renders the face-down shell until revealed.
+   */
+  getBoardSnapshotForRenderer(): (BanqiPiece | null)[] {
+    return this.board.map((p) => (p ? { ...p } : null));
+  }
+
+  legalMoves(): Move[] {
+    if (this.status().over) return [];
+    return generateBanqiLegalMoves(this.board, this.turn);
+  }
+
+  legalMovesFrom(from: Square): Move[] {
+    if (this.status().over) return [];
+    return generateBanqiLegalMovesFrom(this.board, this.turn, from);
+  }
+
+  isLegal(move: Move): boolean {
+    if (this.status().over) return false;
+    return isBanqiMoveLegal(this.board, this.turn, move);
+  }
+
+  isCheck(color = this.turn): boolean {
+    return isBanqiInCheck(this.board, color);
+  }
+
+  status(): GameStatus {
+    if (this.forcedStatus) return this.forcedStatus;
+    if (this.cachedStatus) return this.cachedStatus;
+
+    const inCheck = isBanqiInCheck(this.board, this.turn);
+    const legal = generateBanqiLegalMoves(this.board, this.turn);
+
+    if (legal.length === 0) {
+      this.cachedStatus = {
+        over: true,
+        winner: oppositeColor(this.turn),
+        reason: inCheck ? 'checkmate' : 'stalemate',
+        inCheck,
+        legalMoveCount: 0,
+      };
+      return this.cachedStatus;
+    }
+
+    const curKey = this.positionKeys[this.positionKeys.length - 1] ?? '';
+    const count = this.keyCounts.get(curKey) ?? 1;
+    if (count >= 3) {
+      const firstIdx = this.positionKeys.indexOf(curKey);
+      if (this.repetitionRule === 'asian-rules' && firstIdx >= 0) {
+        const cycleMoves = this.history.slice(firstIdx);
+        const wMoves = cycleMoves.filter((m) => m.color === 'w');
+        const bMoves = cycleMoves.filter((m) => m.color === 'b');
+        const wPerp = wMoves.length > 0 && wMoves.every((m) => m.check);
+        const bPerp = bMoves.length > 0 && bMoves.every((m) => m.check);
+        if (wPerp && !bPerp) {
+          this.cachedStatus = {
+            over: true,
+            winner: 'b',
+            reason: 'perpetual-check',
+            inCheck,
+            legalMoveCount: legal.length,
+          };
+          return this.cachedStatus;
+        }
+        if (bPerp && !wPerp) {
+          this.cachedStatus = {
+            over: true,
+            winner: 'w',
+            reason: 'perpetual-check',
+            inCheck,
+            legalMoveCount: legal.length,
+          };
+          return this.cachedStatus;
+        }
+      }
+      this.cachedStatus = {
+        over: true,
+        winner: 'draw',
+        reason: 'repetition',
+        inCheck,
+        legalMoveCount: legal.length,
+      };
+      return this.cachedStatus;
+    }
+
+    if (this.halfmoveClock >= 120) {
+      this.cachedStatus = {
+        over: true,
+        winner: 'draw',
+        reason: 'sixty-move',
+        inCheck,
+        legalMoveCount: legal.length,
+      };
+      return this.cachedStatus;
+    }
+
+    this.cachedStatus = {
+      over: false,
+      winner: null,
+      reason: null,
+      inCheck,
+      legalMoveCount: legal.length,
+    };
+    return this.cachedStatus;
+  }
+
+  moveUcci(ucci: string): BanqiMoveRecord {
+    return this.move(ucciToMove(ucci));
+  }
+
+  move(move: Move): BanqiMoveRecord {
+    const st = this.status();
+    if (st.over) {
+      throw new Error(`Banqi game already over (${st.reason})`);
+    }
+    const legal = generateBanqiLegalMovesFrom(this.board, this.turn, move.from);
+    const matched = legal.find((m) => m.to.file === move.to.file && m.to.rank === move.to.rank);
+    if (!matched) {
+      throw new Error(`Illegal Banqi move: ${moveToUcci(move)}`);
+    }
+
+    const beforePiece = this.board[squareIndex(matched.from.file, matched.from.rank)];
+    if (!beforePiece) {
+      throw new Error('Missing source piece');
+    }
+
+    this.snapshots.push({
+      board: this.board.map((p) => (p ? { ...p } : null)),
+      turn: this.turn,
+      halfmoveClock: this.halfmoveClock,
+      fullmoveNumber: this.fullmoveNumber,
+      positionKey: this.positionKeys[this.positionKeys.length - 1] ?? '',
+      captured: cloneCaptured(this.captured),
+    });
+
+    const wasHiddenMove = !beforePiece.revealed;
+    const slotTypeUsed = wasHiddenMove ? beforePiece.slotType : beforePiece.actualType;
+    const { nextBoard, captured } = applyBanqiMoveToBoard(this.board, matched);
+
+    const nextTurn = oppositeColor(this.turn);
+    const check = isBanqiInCheck(nextBoard, nextTurn);
+    const oppLegal = generateBanqiLegalMoves(nextBoard, nextTurn).length;
+    const mate = oppLegal === 0;
+
+    // Notation uses the movement type used for the move, plus flip reveal suffix if newly revealed
+    const baseNotation = formatXiangqiNotation(
+      matched,
+      { color: beforePiece.color, type: slotTypeUsed },
+      check,
+      mate,
+    );
+    const revealTag = wasHiddenMove ? ` [Lật: ${pieceTypeShortVn(beforePiece.actualType)}]` : '';
+
+    if (captured) {
+      this.captured[captured.color].push({
+        slotType: captured.slotType,
+        actualType: captured.actualType,
+        wasHidden: !captured.revealed,
+      });
+    }
+
+    this.board = nextBoard;
+    this.turn = nextTurn;
+    this.halfmoveClock = captured || wasHiddenMove ? 0 : this.halfmoveClock + 1;
+    if (this.turn === 'w') {
+      this.fullmoveNumber++;
+    }
+
+    const nextKey = computePublicPositionKey(this.board, this.turn);
+    this.positionKeys.push(nextKey);
+    this.keyCounts.set(nextKey, (this.keyCounts.get(nextKey) ?? 0) + 1);
+    this.cachedStatus = null;
+
+    const record: BanqiMoveRecord = {
+      ucci: moveToUcci(matched),
+      notation: `${baseNotation}${revealTag}`,
+      move: { from: { ...matched.from }, to: { ...matched.to } },
+      movedPieceId: beforePiece.id,
+      color: beforePiece.color,
+      slotTypeUsed,
+      revealedType: wasHiddenMove ? beforePiece.actualType : null,
+      wasHiddenMove,
+      captured: captured
+        ? {
+            id: captured.id,
+            color: captured.color,
+            slotType: captured.slotType,
+            actualType: captured.actualType,
+            wasHidden: !captured.revealed,
+          }
+        : null,
+      check,
+    };
+
+    this.history.push(record);
+    return record;
+  }
+
+  /**
+   * Undoing past any move that flipped or revealed a hidden piece is prohibited
+   * so players cannot scry hidden piece identities and rewind.
+   */
+  canUndoSteps(steps = 1): { allowed: boolean; reason?: string } {
+    if (this.forcedStatus) {
+      return { allowed: false, reason: 'Ván đấu đã kết thúc.' };
+    }
+    if (this.history.length < steps) {
+      return { allowed: false, reason: 'Chưa có đủ nước đi để hoàn tác.' };
+    }
+    for (let i = 0; i < steps; i++) {
+      const rec = this.history[this.history.length - 1 - i];
+      if (!rec) continue;
+      if (rec.wasHiddenMove || (rec.captured && rec.captured.wasHidden)) {
+        return {
+          allowed: false,
+          reason: 'Không thể đi lại qua nước vừa lật quân úp để đảm bảo công bằng thông tin ẩn.',
+        };
+      }
+    }
+    return { allowed: true };
+  }
+
+  undoSteps(steps = 1): BanqiMoveRecord[] {
+    const check = this.canUndoSteps(steps);
+    if (!check.allowed) {
+      throw new Error(check.reason ?? 'Cannot undo Banqi move');
+    }
+    const undone: BanqiMoveRecord[] = [];
+    for (let i = 0; i < steps; i++) {
+      const rec = this.history.pop();
+      const snap = this.snapshots.pop();
+      const curKey = this.positionKeys.pop();
+      if (!rec || !snap || !curKey) break;
+
+      const count = this.keyCounts.get(curKey) ?? 1;
+      if (count <= 1) {
+        this.keyCounts.delete(curKey);
+      } else {
+        this.keyCounts.set(curKey, count - 1);
+      }
+
+      this.board = snap.board;
+      this.turn = snap.turn;
+      this.halfmoveClock = snap.halfmoveClock;
+      this.fullmoveNumber = snap.fullmoveNumber;
+      this.captured = snap.captured;
+      this.cachedStatus = null;
+      undone.push(rec);
+    }
+    return undone;
+  }
+
+  resign(loser: Color): GameStatus {
+    this.forcedStatus = {
+      over: true,
+      winner: oppositeColor(loser),
+      reason: 'resign',
+      inCheck: isBanqiInCheck(this.board, this.turn),
+      legalMoveCount: 0,
+    };
+    return this.forcedStatus;
+  }
+
+  timeout(loser: Color, kind: 'turn' | 'total'): GameStatus {
+    const reason: TerminationReason = kind === 'turn' ? 'timeout-turn' : 'timeout-total';
+    this.forcedStatus = {
+      over: true,
+      winner: oppositeColor(loser),
+      reason,
+      inCheck: isBanqiInCheck(this.board, this.turn),
+      legalMoveCount: 0,
+    };
+    return this.forcedStatus;
+  }
+}
+
+function pieceTypeShortVn(type: PieceType): string {
+  switch (type) {
+    case 'k': return 'Tướng';
+    case 'a': return 'Sĩ';
+    case 'b': return 'Tượng';
+    case 'n': return 'Mã';
+    case 'r': return 'Xe';
+    case 'c': return 'Pháo';
+    case 'p': return 'Tốt';
+  }
+}

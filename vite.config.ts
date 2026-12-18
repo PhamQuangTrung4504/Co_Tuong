@@ -7,8 +7,12 @@ const isolationHeaders = {
   'Cross-Origin-Resource-Policy': 'cross-origin',
 };
 
-export default defineConfig(({ command }) => ({
-  base: command === 'serve' ? '/' : (process.env.VITE_BASE ?? '/Co_Tuong/'),
+export default defineConfig(({ command }) => {
+  const envBase = (
+    globalThis as { process?: { env?: Record<string, string | undefined> } }
+  ).process?.env?.VITE_BASE;
+  return {
+    base: command === 'serve' ? '/' : (envBase ?? '/Co_Tuong/'),
   plugins: [react()],
   server: {
     headers: isolationHeaders,
@@ -31,4 +35,5 @@ export default defineConfig(({ command }) => ({
       },
     },
   },
-}));
+  };
+});
