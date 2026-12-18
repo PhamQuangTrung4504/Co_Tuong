@@ -1,0 +1,143 @@
+.backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(8, 9, 12, 0.78);
+  backdrop-filter: blur(6px);
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  z-index: 40;
+}
+
+.modal {
+  width: 100%;
+  max-width: 440px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  padding: 1.4rem 1.55rem;
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.wideModal {
+  max-width: 600px;
+}
+
+.resultBadge {
+  align-self: flex-start;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--gold-bright);
+  background: rgba(214, 173, 102, 0.15);
+  border: 1px solid rgba(214, 173, 102, 0.35);
+  border-radius: 999px;
+  padding: 0.22rem 0.7rem;
+}
+
+.title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 1.25rem;
+  color: var(--text-primary);
+}
+
+.bodyText {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.metaText {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.formList {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.formRow {
+  display: flex;
+  flex-direction: column;
+  gap: 0.32rem;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+
+.checkRow {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-size: 0.86rem;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.scrollContent {
+  max-height: 55dvh;
+  overflow-y: auto;
+  padding-right: 0.4rem;
+  font-size: 0.86rem;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+.scrollContent h4 {
+  margin: 0.85rem 0 0.3rem;
+  color: var(--gold-bright);
+  font-size: 0.92rem;
+}
+
+.scrollContent h4:first-child {
+  margin-top: 0;
+}
+
+.scrollContent p {
+  margin: 0 0 0.55rem;
+}
+
+.scrollContent a {
+  color: var(--gold);
+}
+
+.footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.65rem;
+  margin-top: 0.25rem;
+}
+
+.primaryBtn,
+.secondaryBtn,
+.dangerBtn {
+  padding: 0.55rem 1.05rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.primaryBtn {
+  border: 1px solid var(--gold);
+  background: linear-gradient(180deg, #cda255 0%, #a57a34 100%);
+  color: #16110a;
+}
+
+.secondaryBtn {
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-secondary);
+}
+
+.dangerBtn {
+  border: 1px solid var(--crimson);
+  background: #9f2d24;
+  color: #fff3f1;
+}
