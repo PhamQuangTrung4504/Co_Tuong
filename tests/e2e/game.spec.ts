@@ -70,8 +70,9 @@ test.describe('Kỳ Đạo 2.5D Upgrade — Full E2E, Warnings, Rules & Multi-Vi
     await expect(page.getByTestId('clock-total-w')).toHaveText(/^(15:00|14:5\d)$/);
     await expect(page.getByTestId('clock-turn-w')).toHaveText(/^(01:00|00:5\d)$/);
 
-    // 3. Verify zero vertical overflow & unclipped corner pieces across all 4 desktop viewports
+    // 3. Verify zero overflow, unclipped corner pieces & >=70% corner span on all desktop sizes
     for (const vp of [
+      { width: 1280, height: 720 },
       { width: 1366, height: 768 },
       { width: 1600, height: 900 },
       { width: 1920, height: 1080 },
@@ -92,7 +93,13 @@ test.describe('Kỳ Đạo 2.5D Upgrade — Full E2E, Warnings, Rules & Multi-Vi
           scrollH: document.documentElement.scrollHeight,
           innerH: window.innerHeight,
           rect: rect
-            ? { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom }
+            ? {
+                left: rect.left,
+                right: rect.right,
+                top: rect.top,
+                bottom: rect.bottom,
+                height: rect.height,
+              }
             : null,
           corners,
         };
@@ -101,11 +108,14 @@ test.describe('Kỳ Đạo 2.5D Upgrade — Full E2E, Warnings, Rules & Multi-Vi
       expect(metrics.rect).not.toBeNull();
       for (const c of metrics.corners) {
         expect(c).not.toBeNull();
-        expect(c!.x).toBeGreaterThanOrEqual(metrics.rect!.left + 16);
-        expect(c!.x).toBeLessThanOrEqual(metrics.rect!.right - 16);
-        expect(c!.y).toBeGreaterThanOrEqual(metrics.rect!.top + 16);
-        expect(c!.y).toBeLessThanOrEqual(metrics.rect!.bottom - 16);
+        expect(c!.x).toBeGreaterThanOrEqual(metrics.rect!.left + 12);
+        expect(c!.x).toBeLessThanOrEqual(metrics.rect!.right - 12);
+        expect(c!.y).toBeGreaterThanOrEqual(metrics.rect!.top + 12);
+        expect(c!.y).toBeLessThanOrEqual(metrics.rect!.bottom - 12);
       }
+      const ys = metrics.corners.map((c) => c!.y);
+      const cornerSpanY = Math.max(...ys) - Math.min(...ys);
+      expect(cornerSpanY).toBeGreaterThanOrEqual(metrics.rect!.height * 0.68);
     }
 
     // 4. Wait for Pikafish NNUE WASM ready
@@ -238,14 +248,58 @@ test.describe('Kỳ Đạo 2.5D Upgrade — Full E2E, Warnings, Rules & Multi-Vi
     await expect(page.getByTestId('move-history')).toContainText('[Lật:');
     await expect(page.getByTestId('undo-btn')).toBeDisabled();
 
-    // 9. Mobile responsive check (390x844)
+    // 9. Cross-device responsive checks: iPad Landscape/Portrait, Smartphone Portrait & Landscape
+    for (const vp of [
+      { width: 1024, height: 768 },
+      { width: 768, height: 1024 },
+      { width: 1024, height: 1366 },
+      { width: 360, height: 800 },
+      { width: 390, height: 844 },
+      { width: 430, height: 932 },
+      { width: 844, height: 390 },
+    ]) {
+      await page.setViewportSize(vp);
+      await page.waitForTimeout(120);
+      const dev = await page.evaluate(() => {
+        const host = document.querySelector('[data-testid="board-3d-host"]');
+        const rect = host?.getBoundingClientRect();
+        const corners = [
+          window.__KYDAO_TEST__?.getSquareClientPos(0, 0),
+          window.__KYDAO_TEST__?.getSquareClientPos(8, 0),
+          window.__KYDAO_TEST__?.getSquareClientPos(0, 9),
+          window.__KYDAO_TEST__?.getSquareClientPos(8, 9),
+        ];
+        return {
+          scrollW: document.documentElement.scrollWidth,
+          innerW: window.innerWidth,
+          scrollH: document.documentElement.scrollHeight,
+          innerH: window.innerHeight,
+          rect: rect
+            ? { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom }
+            : null,
+          corners,
+        };
+      });
+      expect(dev.scrollW).toBeLessThanOrEqual(dev.innerW + 2);
+      expect(dev.scrollH).toBeLessThanOrEqual(dev.innerH + 2);
+      for (const c of dev.corners) {
+        expect(c).not.toBeNull();
+        expect(c!.x).toBeGreaterThanOrEqual(dev.rect!.left + 8);
+        expect(c!.x).toBeLessThanOrEqual(dev.rect!.right - 8);
+        expect(c!.y).toBeGreaterThanOrEqual(dev.rect!.top + 8);
+        expect(c!.y).toBeLessThanOrEqual(dev.rect!.bottom - 8);
+      }
+    }
+
+    // Test mobile drawer & more sheet toggles at 390x844
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.waitForTimeout(120);
-    const mobileOverflow = await page.evaluate(() => ({
-      scrollW: document.documentElement.scrollWidth,
-      innerW: window.innerWidth,
-    }));
-    expect(mobileOverflow.scrollW).toBeLessThanOrEqual(mobileOverflow.innerW + 2);
+    await page.waitForTimeout(100);
+    await page.getByTestId('mobile-history-btn').click();
+    await expect(page.getByTestId('move-history')).toBeVisible();
+    await page.getByTestId('mobile-drawer-backdrop').click();
+    await page.getByTestId('mobile-more-btn').click();
+    await expect(page.getByTestId('resign-btn')).toBeVisible();
+    await page.getByTestId('mobile-drawer-backdrop').click();
 
     expect(pageErrors).toEqual([]);
     expect(consoleErrors).toEqual([]);

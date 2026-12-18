@@ -366,18 +366,7 @@ export function GameScreen() {
                 drawer === 'history' ? styles.sheetOpen : ''
               }`}
             >
-              <div className={styles.sheetHeader}>
-                <span>Lịch sử nước đi</span>
-                <button
-                  type="button"
-                  className={styles.sheetClose}
-                  onClick={closeDrawer}
-                  aria-label="Đóng lịch sử"
-                >
-                  <IconClose size={16} />
-                </button>
-              </div>
-              <MoveHistory moves={moveHistory} />
+              <MoveHistory moves={moveHistory} onCloseMobile={closeDrawer} />
             </div>
 
             {/* Secondary & utility actions: part of desktop panel, slide-up sheet on mobile */}
@@ -511,7 +500,7 @@ export function GameScreen() {
             <div className={styles.primaryDock}>
               <button
                 type="button"
-                className={`${btn.btn} ${btn.primary} ${styles.actionBtn}`}
+                className={`${btn.btn} ${btn.primary} ${styles.actionBtn} ${styles.hintBtn}`}
                 onClick={requestHint}
                 disabled={!isPlayerTurn || paused || aiThinking || isAnimating || hintLoading}
                 data-testid="hint-btn"

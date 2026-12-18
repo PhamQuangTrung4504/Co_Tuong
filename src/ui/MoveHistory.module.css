@@ -30,6 +30,33 @@
   font-size: 0.75rem;
 }
 
+.headerRight {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
+}
+
+.closeMobile {
+  display: none;
+  background: transparent;
+  border: none;
+  padding: 0.22rem;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  align-items: center;
+  justify-content: center;
+}
+
+.closeMobile:hover {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+@media (max-width: 900px), (max-width: 1080px) and (orientation: portrait), (max-height: 520px) and (orientation: landscape) {
+  .closeMobile {
+    display: inline-flex;
+  }
+}
+
 .scrollArea {
   flex: 1;
   overflow-y: auto;

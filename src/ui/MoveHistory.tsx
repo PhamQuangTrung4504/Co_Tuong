@@ -1,12 +1,14 @@
 import { useEffect, useRef } from 'react';
 import type { DisplayMoveEntry } from '../state/gameStore';
+import { IconClose } from './Icons';
 import styles from './MoveHistory.module.css';
 
 interface MoveHistoryProps {
   moves: DisplayMoveEntry[];
+  onCloseMobile?: () => void;
 }
 
-export function MoveHistory({ moves }: MoveHistoryProps) {
+export function MoveHistory({ moves, onCloseMobile }: MoveHistoryProps) {
   const listRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -39,7 +41,19 @@ export function MoveHistory({ moves }: MoveHistoryProps) {
     <div className={styles.container}>
       <div className={styles.header}>
         <span>Lịch sử nước đi</span>
-        <span className={styles.count}>{moves.length} nước</span>
+        <div className={styles.headerRight}>
+          <span className={styles.count}>{moves.length} nước</span>
+          {onCloseMobile ? (
+            <button
+              type="button"
+              className={styles.closeMobile}
+              onClick={onCloseMobile}
+              aria-label="Đóng lịch sử"
+            >
+              <IconClose size={15} />
+            </button>
+          ) : null}
+        </div>
       </div>
       <div className={styles.scrollArea} ref={listRef} data-testid="move-history">
         {rows.length === 0 ? (

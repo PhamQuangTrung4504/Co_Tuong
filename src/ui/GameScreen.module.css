@@ -215,16 +215,16 @@
 /* Overlays & Alerts */
 .warningPopup {
   position: absolute;
-  top: 0.5rem;
+  top: 0.35rem;
   left: 50%;
   transform: translateX(-50%);
   z-index: 15;
   display: flex;
   align-items: flex-start;
-  gap: 0.58rem;
-  min-width: 280px;
-  max-width: min(500px, 94%);
-  padding: 0.62rem 0.85rem;
+  gap: 0.52rem;
+  min-width: 270px;
+  max-width: min(560px, 94%);
+  padding: 0.48rem 0.78rem;
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-card);
   animation: toastIn var(--dur-med) var(--ease-out) forwards;
@@ -483,12 +483,16 @@
   align-items: center;
 }
 
-/* On desktop, put primary actions cleanly above secondary actions */
+/* On desktop, clean 2-column grid with prominent Hint CTA on top row (no button text wrapping) */
 .primaryDock {
   order: 2;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.42rem;
+}
+
+.hintBtn {
+  grid-column: 1 / -1;
 }
 
 .secondarySheet {
@@ -599,6 +603,10 @@
     gap: 0.32rem;
   }
 
+  .hintBtn {
+    grid-column: auto;
+  }
+
   .primaryDock .actionBtn,
   .mobileOnlyBtn {
     display: inline-flex;
@@ -628,6 +636,13 @@
     display: none;
   }
 
+  .historySection.sheetOpen {
+    padding: 0;
+    border: none;
+    background: transparent;
+    overflow: hidden;
+  }
+
   .historySection.sheetOpen,
   .secondarySheet.sheetOpen {
     display: flex;
@@ -639,11 +654,14 @@
     z-index: 35;
     flex-direction: column;
     gap: 0.65rem;
-    padding: 0.8rem;
     background: var(--surface-paper);
     border: 1px solid var(--border-medium);
     border-radius: var(--radius-lg);
     box-shadow: var(--shadow-modal);
+  }
+
+  .secondarySheet.sheetOpen {
+    padding: 0.8rem;
     overflow-y: auto;
   }
 
@@ -691,7 +709,7 @@
   .layout {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 268px;
-    grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-rows: auto 1fr auto auto;
     padding: 0.35rem calc(0.5rem + env(safe-area-inset-right)) 0.35rem calc(0.5rem + env(safe-area-inset-left));
     gap: 0.38rem 0.6rem;
     height: 100dvh;
@@ -714,7 +732,7 @@
 
   .selfBar {
     grid-column: 2;
-    grid-row: 2;
+    grid-row: 3;
   }
 
   .playerBar {
@@ -740,7 +758,7 @@
 
   .sidebar {
     grid-column: 2;
-    grid-row: 3;
+    grid-row: 4;
     min-height: 0;
   }
 
@@ -750,12 +768,15 @@
 
   .sideBody {
     padding: 0.36rem;
-    justify-content: flex-end;
   }
 
   .primaryDock {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 0.3rem;
+  }
+
+  .hintBtn {
+    grid-column: auto;
   }
 
   .primaryDock .actionBtn,
@@ -787,15 +808,27 @@
     top: 0.5rem;
     right: 0.5rem;
     bottom: 0.5rem;
+    left: auto;
     width: min(360px, 85vw);
+    max-height: none;
     z-index: 35;
     flex-direction: column;
     gap: 0.55rem;
-    padding: 0.75rem;
     background: var(--surface-paper);
     border: 1px solid var(--border-medium);
     border-radius: var(--radius-lg);
     box-shadow: var(--shadow-modal);
+  }
+
+  .historySection.sheetOpen {
+    padding: 0;
+    border: none;
+    background: transparent;
+    overflow: hidden;
+  }
+
+  .secondarySheet.sheetOpen {
+    padding: 0.75rem;
     overflow-y: auto;
   }
 
