@@ -6,8 +6,9 @@ import {
   createWoodGrainTexture,
 } from './textures';
 
-export const PIECE_RADIUS = 0.452;
-export const PIECE_HEIGHT = 0.235;
+/* 0.40 radius = 0.80 diameter = 80% of 1.0 grid spacing, keeping lines clearly visible */
+export const PIECE_RADIUS = 0.4;
+export const PIECE_HEIGHT = 0.195;
 
 export interface PieceVisualAssets {
   bodyGeometry: THREE.LatheGeometry;
@@ -23,16 +24,13 @@ const PIECE_TYPES: ReadonlyArray<PieceType> = ['k', 'a', 'b', 'n', 'r', 'c', 'p'
 function createSculptedBodyGeometry(): THREE.LatheGeometry {
   const halfH = PIECE_HEIGHT / 2;
   const r = PIECE_RADIUS;
-  // Turned 2.5D checker silhouette: stepped foot, full belly, subtle upper chamfer rim
   const pts: THREE.Vector2[] = [
-    new THREE.Vector2(r * 0.85, -halfH),
-    new THREE.Vector2(r * 0.94, -halfH + 0.018),
-    new THREE.Vector2(r * 0.99, -halfH + 0.055),
-    new THREE.Vector2(r, -halfH + 0.095),
-    new THREE.Vector2(r, halfH - 0.075),
-    new THREE.Vector2(r * 0.96, halfH - 0.032),
-    new THREE.Vector2(r * 0.89, halfH - 0.006),
-    new THREE.Vector2(r * 0.84, halfH),
+    new THREE.Vector2(r * 0.88, -halfH),
+    new THREE.Vector2(r * 0.96, -halfH + 0.02),
+    new THREE.Vector2(r, -halfH + 0.065),
+    new THREE.Vector2(r, halfH - 0.06),
+    new THREE.Vector2(r * 0.95, halfH - 0.02),
+    new THREE.Vector2(r * 0.895, halfH),
   ];
   const geo = new THREE.LatheGeometry(pts, 44);
   geo.computeVertexNormals();
@@ -41,21 +39,21 @@ function createSculptedBodyGeometry(): THREE.LatheGeometry {
 
 export function createPieceVisualAssets(): PieceVisualAssets {
   const bodyGeometry = createSculptedBodyGeometry();
-  const capGeometry = new THREE.CircleGeometry(PIECE_RADIUS * 0.855, 44);
+  const capGeometry = new THREE.CircleGeometry(PIECE_RADIUS * 0.9, 44);
 
-  const redRimTex = createWoodGrainTexture('#b66238', '#833d1d', 256);
-  const blackRimTex = createWoodGrainTexture('#5a4232', '#39281d', 256);
+  const redRimTex = createWoodGrainTexture('#a96c3e', '#7c4823', 256);
+  const blackRimTex = createWoodGrainTexture('#5b4737', '#3c2d22', 256);
 
   const rimMaterials: Record<Color, THREE.MeshStandardMaterial> = {
     w: new THREE.MeshStandardMaterial({
       map: redRimTex,
-      roughness: 0.42,
-      metalness: 0.06,
+      roughness: 0.68,
+      metalness: 0.01,
     }),
     b: new THREE.MeshStandardMaterial({
       map: blackRimTex,
-      roughness: 0.44,
-      metalness: 0.06,
+      roughness: 0.7,
+      metalness: 0.01,
     }),
   };
 
@@ -68,8 +66,8 @@ export function createPieceVisualAssets(): PieceVisualAssets {
       texturesToDispose.push(tex);
       faceMaterials[`${color}-${type}`] = new THREE.MeshStandardMaterial({
         map: tex,
-        roughness: 0.36,
-        metalness: 0.02,
+        roughness: 0.58,
+        metalness: 0.01,
       });
     }
   }
@@ -81,13 +79,13 @@ export function createPieceVisualAssets(): PieceVisualAssets {
   const backMaterials: Record<Color, THREE.MeshStandardMaterial> = {
     w: new THREE.MeshStandardMaterial({
       map: redBackTex,
-      roughness: 0.42,
-      metalness: 0.1,
+      roughness: 0.62,
+      metalness: 0.02,
     }),
     b: new THREE.MeshStandardMaterial({
       map: blackBackTex,
-      roughness: 0.42,
-      metalness: 0.1,
+      roughness: 0.62,
+      metalness: 0.02,
     }),
   };
 
