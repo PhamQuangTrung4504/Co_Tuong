@@ -6,8 +6,8 @@ import {
   createWoodGrainTexture,
 } from './textures';
 
-export const PIECE_RADIUS = 0.445;
-export const PIECE_HEIGHT = 0.19;
+export const PIECE_RADIUS = 0.452;
+export const PIECE_HEIGHT = 0.235;
 
 export interface PieceVisualAssets {
   bodyGeometry: THREE.LatheGeometry;
@@ -23,36 +23,39 @@ const PIECE_TYPES: ReadonlyArray<PieceType> = ['k', 'a', 'b', 'n', 'r', 'c', 'p'
 function createSculptedBodyGeometry(): THREE.LatheGeometry {
   const halfH = PIECE_HEIGHT / 2;
   const r = PIECE_RADIUS;
+  // Turned 2.5D checker silhouette: stepped foot, full belly, subtle upper chamfer rim
   const pts: THREE.Vector2[] = [
-    new THREE.Vector2(r * 0.84, -halfH),
-    new THREE.Vector2(r * 0.94, -halfH + 0.025),
-    new THREE.Vector2(r, -halfH + 0.065),
-    new THREE.Vector2(r, halfH - 0.065),
-    new THREE.Vector2(r * 0.94, halfH - 0.022),
+    new THREE.Vector2(r * 0.85, -halfH),
+    new THREE.Vector2(r * 0.94, -halfH + 0.018),
+    new THREE.Vector2(r * 0.99, -halfH + 0.055),
+    new THREE.Vector2(r, -halfH + 0.095),
+    new THREE.Vector2(r, halfH - 0.075),
+    new THREE.Vector2(r * 0.96, halfH - 0.032),
+    new THREE.Vector2(r * 0.89, halfH - 0.006),
     new THREE.Vector2(r * 0.84, halfH),
   ];
-  const geo = new THREE.LatheGeometry(pts, 40);
+  const geo = new THREE.LatheGeometry(pts, 44);
   geo.computeVertexNormals();
   return geo;
 }
 
 export function createPieceVisualAssets(): PieceVisualAssets {
   const bodyGeometry = createSculptedBodyGeometry();
-  const capGeometry = new THREE.CircleGeometry(PIECE_RADIUS * 0.85, 40);
+  const capGeometry = new THREE.CircleGeometry(PIECE_RADIUS * 0.855, 44);
 
-  const redRimTex = createWoodGrainTexture('#cc9f68', '#9c6e3b', 256);
-  const blackRimTex = createWoodGrainTexture('#b68b58', '#865d30', 256);
+  const redRimTex = createWoodGrainTexture('#b66238', '#833d1d', 256);
+  const blackRimTex = createWoodGrainTexture('#5a4232', '#39281d', 256);
 
   const rimMaterials: Record<Color, THREE.MeshStandardMaterial> = {
     w: new THREE.MeshStandardMaterial({
       map: redRimTex,
-      roughness: 0.46,
-      metalness: 0.04,
+      roughness: 0.42,
+      metalness: 0.06,
     }),
     b: new THREE.MeshStandardMaterial({
       map: blackRimTex,
-      roughness: 0.46,
-      metalness: 0.04,
+      roughness: 0.44,
+      metalness: 0.06,
     }),
   };
 
@@ -65,7 +68,7 @@ export function createPieceVisualAssets(): PieceVisualAssets {
       texturesToDispose.push(tex);
       faceMaterials[`${color}-${type}`] = new THREE.MeshStandardMaterial({
         map: tex,
-        roughness: 0.42,
+        roughness: 0.36,
         metalness: 0.02,
       });
     }
@@ -78,13 +81,13 @@ export function createPieceVisualAssets(): PieceVisualAssets {
   const backMaterials: Record<Color, THREE.MeshStandardMaterial> = {
     w: new THREE.MeshStandardMaterial({
       map: redBackTex,
-      roughness: 0.48,
-      metalness: 0.08,
+      roughness: 0.42,
+      metalness: 0.1,
     }),
     b: new THREE.MeshStandardMaterial({
       map: blackBackTex,
-      roughness: 0.48,
-      metalness: 0.08,
+      roughness: 0.42,
+      metalness: 0.1,
     }),
   };
 
@@ -142,16 +145,15 @@ export function buildPieceMesh(
 
   const topCap = new THREE.Mesh(assets.capGeometry, topMat);
   topCap.rotation.x = -Math.PI / 2;
-  topCap.position.y = PIECE_HEIGHT / 2 + 0.001;
+  topCap.position.y = PIECE_HEIGHT / 2 + 0.0015;
   topCap.receiveShadow = true;
   group.add(topCap);
 
   const bottomCap = new THREE.Mesh(assets.capGeometry, assets.backMaterials[color]);
   bottomCap.rotation.x = Math.PI / 2;
-  bottomCap.position.y = -PIECE_HEIGHT / 2 - 0.001;
+  bottomCap.position.y = -PIECE_HEIGHT / 2 - 0.0015;
   group.add(bottomCap);
 
-  // If unrevealed in Banqi, orient piece upside-down so flipping rotates it 180 deg to reveal topCap
   if (!revealed) {
     group.rotation.z = Math.PI;
   }

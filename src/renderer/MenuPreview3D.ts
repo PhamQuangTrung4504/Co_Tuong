@@ -90,31 +90,38 @@ export class MenuPreview3D {
     const hemi = new THREE.HemisphereLight(0xfffdf8, 0xd8cbb8, 1.18);
     this.scene.add(hemi);
 
-    const key = new THREE.DirectionalLight(0xfff9ef, 1.2);
-    key.position.set(4.5, 12, 5.5);
+    const key = new THREE.DirectionalLight(0xfff8eb, 1.16);
+    key.position.set(4.5, 13, 5.5);
     key.castShadow = true;
     this.scene.add(key);
 
     this.boardTex = createBoardSurfaceTexture();
-    this.frameTex = createWoodGrainTexture('#7a5030', '#54341d', 256);
+    this.frameTex = createWoodGrainTexture('#704528', '#452815', 256);
     this.pieceAssets = createPieceVisualAssets();
 
-    const frameGeo = new THREE.BoxGeometry(10.2, 0.42, 11.2);
-    const frameMat = new THREE.MeshStandardMaterial({ map: this.frameTex, roughness: 0.56 });
+    const baseGeo = new THREE.BoxGeometry(10.52, 0.16, 11.52);
+    const baseMat = new THREE.MeshStandardMaterial({ color: 0x452815, roughness: 0.62 });
+    const baseLip = new THREE.Mesh(baseGeo, baseMat);
+    baseLip.position.y = -0.38;
+    this.root.add(baseLip);
+
+    const frameGeo = new THREE.BoxGeometry(10.22, 0.34, 11.22);
+    const frameMat = new THREE.MeshStandardMaterial({ map: this.frameTex, roughness: 0.5 });
     const frame = new THREE.Mesh(frameGeo, frameMat);
-    frame.position.y = -0.22;
+    frame.position.y = -0.175;
     frame.receiveShadow = true;
     this.root.add(frame);
 
     const boardGeo = new THREE.PlaneGeometry(9.6, 10.6);
-    const boardMat = new THREE.MeshStandardMaterial({ map: this.boardTex, roughness: 0.5 });
+    const boardMat = new THREE.MeshStandardMaterial({ map: this.boardTex, roughness: 0.56 });
     const board = new THREE.Mesh(boardGeo, boardMat);
     board.rotation.x = -Math.PI / 2;
+    board.position.y = 0.005;
     board.receiveShadow = true;
     this.root.add(board);
 
-    this.geos.push(frameGeo, boardGeo);
-    this.mats.push(frameMat, boardMat);
+    this.geos.push(baseGeo, frameGeo, boardGeo);
+    this.mats.push(baseMat, frameMat, boardMat);
 
     const defs = mode === 'xiangqi' ? XIANGQI_SHOWCASE : BANQI_SHOWCASE;
     defs.forEach((d, i) => {
@@ -125,7 +132,7 @@ export class MenuPreview3D {
         d.revealed ? d.type : null,
         d.revealed,
       );
-      handle.group.position.set(d.file - 4, PIECE_HEIGHT / 2 + 0.005, 4.5 - d.rank);
+      handle.group.position.set(d.file - 4, PIECE_HEIGHT / 2 + 0.008, 4.5 - d.rank);
       this.root.add(handle.group);
     });
 
