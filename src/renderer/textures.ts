@@ -140,9 +140,10 @@ export function createBoardSurfaceTexture(maxAnisotropy = 8): THREE.CanvasTextur
   const canvas = createCanvas(w, h);
   const ctx = canvas.getContext('2d')!;
 
-  const grad = ctx.createRadialGradient(w * 0.5, h * 0.5, 220, w * 0.5, h * 0.5, h * 0.78);
-  grad.addColorStop(0, '#efe0ae');
-  grad.addColorStop(1, '#e7cd8c');
+  const grad = ctx.createRadialGradient(w * 0.5, h * 0.48, 180, w * 0.5, h * 0.5, h * 0.78);
+  grad.addColorStop(0, '#e4c382');
+  grad.addColorStop(0.62, '#ddb872');
+  grad.addColorStop(1, '#d5aa60');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);
 
@@ -151,31 +152,50 @@ export function createBoardSurfaceTexture(maxAnisotropy = 8): THREE.CanvasTextur
     seed = (seed * 1664525 + 1013904223) >>> 0;
     return seed / 4294967296;
   };
-  for (let i = 0; i < 160; i++) {
+  for (let i = 0; i < 185; i++) {
     const x = rand() * w;
-    ctx.strokeStyle = i % 2 === 0 ? '#9c6e32' : '#fcf0d0';
-    ctx.globalAlpha = 0.011 + rand() * 0.005;
-    ctx.lineWidth = 0.9 + rand() * 1.1;
+    ctx.strokeStyle = i % 3 === 0 ? '#fcf0d2' : i % 2 === 0 ? '#8a5d26' : '#a87434';
+    ctx.globalAlpha = 0.014 + rand() * 0.01;
+    ctx.lineWidth = 0.8 + rand() * 1.4;
     ctx.beginPath();
     ctx.moveTo(x, 0);
-    ctx.bezierCurveTo(x + (rand() - 0.5) * 12, h * 0.35, x + (rand() - 0.5) * 12, h * 0.7, x, h);
+    ctx.bezierCurveTo(
+      x + (rand() - 0.5) * 16,
+      h * 0.34,
+      x + (rand() - 0.5) * 16,
+      h * 0.68,
+      x + (rand() - 0.5) * 6,
+      h,
+    );
     ctx.stroke();
   }
   ctx.globalAlpha = 1;
 
-  // Subtle recessed inner edge where oak panel meets raised wooden frame
-  const edgeShade = 14;
+  // Subtle recessed inner edge where oak panel meets raised walnut frame
+  const edgeShade = 18;
   const topEdge = ctx.createLinearGradient(0, 0, 0, edgeShade);
-  topEdge.addColorStop(0, 'rgba(48, 28, 12, 0.09)');
-  topEdge.addColorStop(1, 'rgba(48, 28, 12, 0)');
+  topEdge.addColorStop(0, 'rgba(42, 24, 10, 0.14)');
+  topEdge.addColorStop(1, 'rgba(42, 24, 10, 0)');
   ctx.fillStyle = topEdge;
   ctx.fillRect(0, 0, w, edgeShade);
 
   const botEdge = ctx.createLinearGradient(0, h - edgeShade, 0, h);
-  botEdge.addColorStop(0, 'rgba(48, 28, 12, 0)');
-  botEdge.addColorStop(1, 'rgba(48, 28, 12, 0.09)');
+  botEdge.addColorStop(0, 'rgba(42, 24, 10, 0)');
+  botEdge.addColorStop(1, 'rgba(42, 24, 10, 0.14)');
   ctx.fillStyle = botEdge;
   ctx.fillRect(0, h - edgeShade, w, edgeShade);
+
+  const leftEdge = ctx.createLinearGradient(0, 0, edgeShade, 0);
+  leftEdge.addColorStop(0, 'rgba(42, 24, 10, 0.12)');
+  leftEdge.addColorStop(1, 'rgba(42, 24, 10, 0)');
+  ctx.fillStyle = leftEdge;
+  ctx.fillRect(0, 0, edgeShade, h);
+
+  const rightEdge = ctx.createLinearGradient(w - edgeShade, 0, w, 0);
+  rightEdge.addColorStop(0, 'rgba(42, 24, 10, 0)');
+  rightEdge.addColorStop(1, 'rgba(42, 24, 10, 0.12)');
+  ctx.fillStyle = rightEdge;
+  ctx.fillRect(w - edgeShade, 0, edgeShade, h);
 
   // Align river & calligraphy 1:1 with BOARD_SURFACE_W / BOARD_SURFACE_D world plane
   const padX = (w * (BOARD_SURFACE_W - 8) * 0.5) / BOARD_SURFACE_W;
@@ -187,18 +207,28 @@ export function createBoardSurfaceTexture(maxAnisotropy = 8): THREE.CanvasTextur
   const gy = (rankFromTop: number) => padY + rankFromTop * cellY;
 
   const riverGrad = ctx.createLinearGradient(0, gy(4), 0, gy(5));
-  riverGrad.addColorStop(0, 'rgba(255, 250, 236, 0.16)');
-  riverGrad.addColorStop(0.5, 'rgba(255, 250, 236, 0.22)');
-  riverGrad.addColorStop(1, 'rgba(255, 250, 236, 0.16)');
+  riverGrad.addColorStop(0, 'rgba(255, 246, 224, 0.18)');
+  riverGrad.addColorStop(0.5, 'rgba(255, 246, 224, 0.24)');
+  riverGrad.addColorStop(1, 'rgba(255, 246, 224, 0.18)');
   ctx.fillStyle = riverGrad;
   ctx.fillRect(gx(0), gy(4), cellX * 8, cellY);
 
+  // Delicate inner border lines along river banks
+  ctx.strokeStyle = 'rgba(34, 18, 6, 0.12)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(gx(0), gy(4) + 3);
+  ctx.lineTo(gx(8), gy(4) + 3);
+  ctx.moveTo(gx(0), gy(5) - 3);
+  ctx.lineTo(gx(8), gy(5) - 3);
+  ctx.stroke();
+
   ctx.save();
-  ctx.font = `700 94px ${HANZI_FONT}`;
+  ctx.font = `700 96px ${HANZI_FONT}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   const riverY = (gy(4) + gy(5)) * 0.5 + 2;
-  ctx.fillStyle = '#261408';
+  ctx.fillStyle = '#221206';
   ctx.fillText('楚 河', gx(2), riverY);
   ctx.fillText('漢 界', gx(6), riverY);
   ctx.restore();
@@ -233,6 +263,10 @@ function drawCalibratedHanzi(
   const drawX = cx + (m.actualBoundingBoxLeft - m.actualBoundingBoxRight) / 2;
   const drawY = cy + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2;
 
+  // Ultra-subtle engraved lower bevel highlight keeps ink crisp without blur
+  ctx.fillStyle = 'rgba(255, 252, 244, 0.45)';
+  ctx.fillText(glyph, drawX, drawY + 1.5);
+
   ctx.fillStyle = inkHex;
   ctx.fillText(glyph, drawX, drawY);
 }
@@ -250,21 +284,28 @@ export function createPieceFaceTexture(
 
   // Warm matte porcelain-ivory calibrated for unlit MeshBasicMaterial (no glare)
   const bg = ctx.createRadialGradient(cx, cy, 40, cx, cy, size * 0.52);
-  bg.addColorStop(0, '#faf4e4');
-  bg.addColorStop(0.78, '#f5ebd2');
-  bg.addColorStop(1, '#ede0be');
+  bg.addColorStop(0, '#fbf6e9');
+  bg.addColorStop(0.76, '#f4ead1');
+  bg.addColorStop(1, '#eadbb9');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, size, size);
 
-  const ink = color === 'w' ? '#b51a13' : '#111917';
+  const ink = color === 'w' ? '#b01912' : '#121b18';
   const hairline =
-    color === 'w' ? 'rgba(176, 30, 22, 0.44)' : 'rgba(24, 38, 33, 0.38)';
+    color === 'w' ? 'rgba(176, 25, 18, 0.42)' : 'rgba(18, 27, 24, 0.36)';
+
+  // Subtle rim-to-face bevel transition
+  ctx.strokeStyle = 'rgba(110, 74, 38, 0.14)';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 376, 0, Math.PI * 2);
+  ctx.stroke();
 
   // Single delicate hairline engraved accent so piece face stays clean and non-coin-like
   ctx.strokeStyle = hairline;
-  ctx.lineWidth = 4.8;
+  ctx.lineWidth = 4.6;
   ctx.beginPath();
-  ctx.arc(cx, cy, 358, 0, Math.PI * 2);
+  ctx.arc(cx, cy, 356, 0, Math.PI * 2);
   ctx.stroke();
 
   const glyph = color === 'w' ? RED_HANZI[type] : BLACK_HANZI[type];
@@ -282,11 +323,11 @@ export function createBanqiBackTexture(color: Color, maxAnisotropy = 8): THREE.C
 
   const grad = ctx.createRadialGradient(cx, cy, 30, cx, cy, size * 0.54);
   if (color === 'w') {
-    grad.addColorStop(0, '#922e22');
-    grad.addColorStop(1, '#742118');
+    grad.addColorStop(0, '#8e2c21');
+    grad.addColorStop(1, '#6d1f16');
   } else {
-    grad.addColorStop(0, '#225947');
-    grad.addColorStop(1, '#174235');
+    grad.addColorStop(0, '#1f5544');
+    grad.addColorStop(1, '#153e31');
   }
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);

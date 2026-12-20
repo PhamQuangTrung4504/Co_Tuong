@@ -50,18 +50,18 @@ export function createPieceVisualAssets(maxAnisotropy = 8): PieceVisualAssets {
   const shadowGeometry = new THREE.PlaneGeometry(PIECE_RADIUS * 2.04, PIECE_RADIUS * 2.04);
 
   const shadowTexture = createPieceContactShadowTexture();
-  const redRimTex = createWoodGrainTexture('#984228', '#78301c', 256, maxAnisotropy);
-  const blackRimTex = createWoodGrainTexture('#463b34', '#2f2823', 256, maxAnisotropy);
+  const redRimTex = createWoodGrainTexture('#933f25', '#6f2c18', 256, maxAnisotropy);
+  const blackRimTex = createWoodGrainTexture('#42362f', '#2b231f', 256, maxAnisotropy);
 
   const rimMaterials: Record<Color, THREE.MeshStandardMaterial> = {
     w: new THREE.MeshStandardMaterial({
       map: redRimTex,
-      roughness: 0.72,
+      roughness: 0.7,
       metalness: 0.0,
     }),
     b: new THREE.MeshStandardMaterial({
       map: blackRimTex,
-      roughness: 0.74,
+      roughness: 0.72,
       metalness: 0.0,
     }),
   };
@@ -124,6 +124,7 @@ export function createPieceVisualAssets(maxAnisotropy = 8): PieceVisualAssets {
 
 export interface PieceMeshHandle {
   group: THREE.Group;
+  body: THREE.Mesh;
   topCap: THREE.Mesh;
   bottomCap: THREE.Mesh;
   contactShadow: THREE.Mesh;
@@ -182,6 +183,7 @@ export function buildPieceMesh(
 
   return {
     group,
+    body,
     topCap,
     bottomCap,
     contactShadow,

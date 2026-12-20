@@ -152,7 +152,7 @@ export function buildBoardGridGeometry(pxPerWorldUnit: number): THREE.BufferGeom
 
 export function createBoardGridMaterial(): THREE.MeshBasicMaterial {
   return new THREE.MeshBasicMaterial({
-    color: 0x261408,
+    color: 0x221206,
     toneMapped: false,
     depthWrite: false,
     side: THREE.DoubleSide,

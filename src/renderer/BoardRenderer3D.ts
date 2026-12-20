@@ -195,7 +195,7 @@ export class BoardRenderer3D {
     const maxAniso = Math.min(16, this.renderer.capabilities.getMaxAnisotropy());
     this.boardSurfaceTex = createBoardSurfaceTexture(maxAniso);
     this.boardShadowTex = createBoardShadowTexture();
-    this.walnutFrameTex = createWoodGrainTexture('#613e25', '#472c19', 512, maxAniso);
+    this.walnutFrameTex = createWoodGrainTexture('#5a3922', '#3f2615', 512, maxAniso);
     this.boardGridMat = createBoardGridMaterial();
     this.pieceAssets = createPieceVisualAssets(maxAniso);
 
@@ -243,8 +243,8 @@ export class BoardRenderer3D {
       BOARD_SURFACE_D + 0.64,
     );
     const baseLipMat = new THREE.MeshStandardMaterial({
-      color: 0x3b2516,
-      roughness: 0.82,
+      color: 0x341f11,
+      roughness: 0.84,
       metalness: 0.0,
     });
     const baseLipMesh = new THREE.Mesh(baseLipGeo, baseLipMat);
@@ -270,7 +270,7 @@ export class BoardRenderer3D {
     this.boardGroup.add(frameMesh);
 
     const railWidth = 0.24;
-    const railHeight = 0.052;
+    const railHeight = 0.056;
     const nsRailGeo = new THREE.BoxGeometry(BOARD_SURFACE_W + railWidth * 2, railHeight, railWidth);
     const ewRailGeo = new THREE.BoxGeometry(railWidth, railHeight, BOARD_SURFACE_D);
     const railOffsetW = BOARD_SURFACE_W / 2 + railWidth / 2;
@@ -282,12 +282,35 @@ export class BoardRenderer3D {
       [ewRailGeo, railOffsetW, 0],
     ] as const) {
       const rail = new THREE.Mesh(geo, frameMat);
-      rail.position.set(rx, 0.002, rz);
+      rail.position.set(rx, 0.004, rz);
       this.boardGroup.add(rail);
     }
 
-    this.disposableGeometries.push(frameGeo, nsRailGeo, ewRailGeo);
-    this.disposableMaterials.push(frameMat);
+    // Sleek recessed inner trim fillet separating walnut rails from lighter oak playing field
+    const trimMat = new THREE.MeshStandardMaterial({
+      color: 0x2c190d,
+      roughness: 0.86,
+      metalness: 0.0,
+    });
+    const trimW = 0.036;
+    const trimH = 0.018;
+    const nsTrimGeo = new THREE.BoxGeometry(BOARD_SURFACE_W + trimW * 2, trimH, trimW);
+    const ewTrimGeo = new THREE.BoxGeometry(trimW, trimH, BOARD_SURFACE_D);
+    const trimOffW = BOARD_SURFACE_W / 2 + trimW / 2;
+    const trimOffD = BOARD_SURFACE_D / 2 + trimW / 2;
+    for (const [geo, tx, tz] of [
+      [nsTrimGeo, 0, -trimOffD],
+      [nsTrimGeo, 0, trimOffD],
+      [ewTrimGeo, -trimOffW, 0],
+      [ewTrimGeo, trimOffW, 0],
+    ] as const) {
+      const trim = new THREE.Mesh(geo, trimMat);
+      trim.position.set(tx, 0.008, tz);
+      this.boardGroup.add(trim);
+    }
+
+    this.disposableGeometries.push(frameGeo, nsRailGeo, ewRailGeo, nsTrimGeo, ewTrimGeo);
+    this.disposableMaterials.push(frameMat, trimMat);
 
     // Layer 4: Unobstructed matte light-oak wood playing surface (no raster grid)
     const surfaceGeo = new THREE.PlaneGeometry(BOARD_SURFACE_W, BOARD_SURFACE_D);
