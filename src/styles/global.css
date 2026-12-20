@@ -13,9 +13,7 @@ body,
   padding: 0;
   width: 100%;
   min-height: 100%;
-  background:
-    radial-gradient(ellipse 80% 55% at 50% 18%, rgba(56, 108, 92, 0.42) 0%, transparent 72%),
-    linear-gradient(175deg, var(--bg-courtyard-top) 0%, var(--bg-courtyard-mid) 52%, var(--bg-courtyard-deep) 100%);
+  background: linear-gradient(180deg, #1b3831 0%, #142b26 100%);
   color: var(--text-ink);
   font-family: var(--font-sans);
   font-size: 14px;

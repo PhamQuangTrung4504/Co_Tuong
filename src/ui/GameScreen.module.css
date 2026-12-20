@@ -32,7 +32,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.65rem;
-  padding: 0.38rem 0.72rem;
+  padding: 0.32rem 0.68rem;
   background: var(--surface-paper);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
