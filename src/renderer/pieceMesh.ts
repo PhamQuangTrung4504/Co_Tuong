@@ -17,8 +17,8 @@ export interface PieceVisualAssets {
   shadowGeometry: THREE.PlaneGeometry;
   shadowMaterial: THREE.MeshBasicMaterial;
   rimMaterials: Record<Color, THREE.MeshStandardMaterial>;
-  faceMaterials: Record<string, THREE.MeshStandardMaterial>;
-  backMaterials: Record<Color, THREE.MeshStandardMaterial>;
+  faceMaterials: Record<string, THREE.MeshBasicMaterial>;
+  backMaterials: Record<Color, THREE.MeshBasicMaterial>;
   dispose(): void;
 }
 
@@ -27,16 +27,17 @@ const PIECE_TYPES: ReadonlyArray<PieceType> = ['k', 'a', 'b', 'n', 'r', 'c', 'p'
 function createSculptedBodyGeometry(): THREE.LatheGeometry {
   const halfH = PIECE_HEIGHT / 2;
   const r = PIECE_RADIUS;
-  // Clean turned wooden body with a slim, refined beveled upper rim (90.5% open face)
+  // Unified turned wooden cross-section: flat base, chamfered foot, gently tapered
+  // side wall, and narrow upper bevel seating a nearly flush inlaid face cap.
   const pts: THREE.Vector2[] = [
-    new THREE.Vector2(r * 0.86, -halfH + 0.008),
-    new THREE.Vector2(r * 0.92, -halfH),
-    new THREE.Vector2(r * 0.985, -halfH + 0.025),
-    new THREE.Vector2(r, -halfH + 0.065),
-    new THREE.Vector2(r, halfH - 0.055),
-    new THREE.Vector2(r * 0.982, halfH - 0.02),
-    new THREE.Vector2(r * 0.948, halfH),
-    new THREE.Vector2(r * 0.902, halfH - 0.011),
+    new THREE.Vector2(r * 0.88, -halfH),
+    new THREE.Vector2(r * 0.94, -halfH),
+    new THREE.Vector2(r * 0.99, -halfH + 0.022),
+    new THREE.Vector2(r, -halfH + 0.06),
+    new THREE.Vector2(r * 0.992, halfH - 0.05),
+    new THREE.Vector2(r * 0.968, halfH - 0.015),
+    new THREE.Vector2(r * 0.942, halfH),
+    new THREE.Vector2(r * 0.91, halfH - 0.005),
   ];
   const geo = new THREE.LatheGeometry(pts, 48);
   geo.computeVertexNormals();
@@ -45,12 +46,12 @@ function createSculptedBodyGeometry(): THREE.LatheGeometry {
 
 export function createPieceVisualAssets(maxAnisotropy = 8): PieceVisualAssets {
   const bodyGeometry = createSculptedBodyGeometry();
-  const capGeometry = new THREE.CircleGeometry(PIECE_RADIUS * 0.905, 48);
-  const shadowGeometry = new THREE.PlaneGeometry(PIECE_RADIUS * 2.08, PIECE_RADIUS * 2.08);
+  const capGeometry = new THREE.CircleGeometry(PIECE_RADIUS * 0.914, 48);
+  const shadowGeometry = new THREE.PlaneGeometry(PIECE_RADIUS * 2.04, PIECE_RADIUS * 2.04);
 
   const shadowTex = createPieceContactShadowTexture();
-  const redRimTex = createWoodGrainTexture('#944128', '#722d19', 256, maxAnisotropy);
-  const blackRimTex = createWoodGrainTexture('#3e342e', '#27211d', 256, maxAnisotropy);
+  const redRimTex = createWoodGrainTexture('#984228', '#78301c', 256, maxAnisotropy);
+  const blackRimTex = createWoodGrainTexture('#463b34', '#2f2823', 256, maxAnisotropy);
 
   const shadowMaterial = new THREE.MeshBasicMaterial({
     map: shadowTex,
@@ -61,27 +62,27 @@ export function createPieceVisualAssets(maxAnisotropy = 8): PieceVisualAssets {
   const rimMaterials: Record<Color, THREE.MeshStandardMaterial> = {
     w: new THREE.MeshStandardMaterial({
       map: redRimTex,
-      roughness: 0.74,
+      roughness: 0.72,
       metalness: 0.0,
     }),
     b: new THREE.MeshStandardMaterial({
       map: blackRimTex,
-      roughness: 0.76,
+      roughness: 0.74,
       metalness: 0.0,
     }),
   };
 
-  const faceMaterials: Record<string, THREE.MeshStandardMaterial> = {};
+  // Unlit face materials keep Hanzi ink and ivory brightness consistent regardless of light angle
+  const faceMaterials: Record<string, THREE.MeshBasicMaterial> = {};
   const texturesToDispose: THREE.Texture[] = [shadowTex, redRimTex, blackRimTex];
 
   for (const color of ['w', 'b'] as const) {
     for (const type of PIECE_TYPES) {
       const tex = createPieceFaceTexture(color, type, maxAnisotropy);
       texturesToDispose.push(tex);
-      faceMaterials[`${color}-${type}`] = new THREE.MeshStandardMaterial({
+      faceMaterials[`${color}-${type}`] = new THREE.MeshBasicMaterial({
         map: tex,
-        roughness: 0.78,
-        metalness: 0.0,
+        toneMapped: false,
       });
     }
   }
@@ -90,16 +91,14 @@ export function createPieceVisualAssets(maxAnisotropy = 8): PieceVisualAssets {
   const blackBackTex = createBanqiBackTexture('b', maxAnisotropy);
   texturesToDispose.push(redBackTex, blackBackTex);
 
-  const backMaterials: Record<Color, THREE.MeshStandardMaterial> = {
-    w: new THREE.MeshStandardMaterial({
+  const backMaterials: Record<Color, THREE.MeshBasicMaterial> = {
+    w: new THREE.MeshBasicMaterial({
       map: redBackTex,
-      roughness: 0.76,
-      metalness: 0.0,
+      toneMapped: false,
     }),
-    b: new THREE.MeshStandardMaterial({
+    b: new THREE.MeshBasicMaterial({
       map: blackBackTex,
-      roughness: 0.76,
-      metalness: 0.0,
+      toneMapped: false,
     }),
   };
 
@@ -150,9 +149,10 @@ export function buildPieceMesh(
   const group = new THREE.Group();
   group.name = id;
 
+  // Single shadow system: pieces rely solely on the tight contactShadow plane (no double-shadow halo)
   const body = new THREE.Mesh(assets.bodyGeometry, assets.rimMaterials[color]);
-  body.castShadow = true;
-  body.receiveShadow = true;
+  body.castShadow = false;
+  body.receiveShadow = false;
   group.add(body);
 
   const topMat =
@@ -160,17 +160,16 @@ export function buildPieceMesh(
       ? assets.faceMaterials[`${color}-${displayType}`]!
       : assets.backMaterials[color];
 
-  // Seated gently below the slim wooden lip without a deep coin well
   const topCap = new THREE.Mesh(assets.capGeometry, topMat);
   topCap.rotation.x = -Math.PI / 2;
-  topCap.position.y = PIECE_HEIGHT / 2 - 0.01;
-  topCap.receiveShadow = true;
+  topCap.position.y = PIECE_HEIGHT / 2 - 0.0045;
+  topCap.receiveShadow = false;
   group.add(topCap);
 
   const bottomCap = new THREE.Mesh(assets.capGeometry, assets.backMaterials[color]);
   bottomCap.rotation.set(Math.PI / 2, 0, Math.PI);
-  bottomCap.position.y = -PIECE_HEIGHT / 2 + 0.009;
-  bottomCap.receiveShadow = true;
+  bottomCap.position.y = -PIECE_HEIGHT / 2 + 0.0045;
+  bottomCap.receiveShadow = false;
   group.add(bottomCap);
 
   if (!revealed) {
