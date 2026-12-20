@@ -11,6 +11,9 @@ declare global {
         turn: 'w' | 'b';
         aiThinking: boolean;
         isAnimating: boolean;
+        activeCaptureFlight: boolean;
+        capturedByRedCount: number;
+        capturedByBlackCount: number;
         moveCount: number;
         engineTier: string;
         over: boolean;
@@ -66,6 +69,8 @@ test.describe('Kỳ Đạo 2.5D Upgrade — Full E2E, Warnings, Rules & Multi-Vi
     await page.getByTestId('start-match-btn').click();
 
     await expect(page.getByTestId('game-screen')).toBeVisible();
+    await expect(page.getByTestId('capture-tray-w')).toBeVisible();
+    await expect(page.getByTestId('capture-tray-b')).toBeVisible();
     await expect(page.getByTestId('clock-total-b')).toHaveText('15:00');
     await expect(page.getByTestId('clock-total-w')).toHaveText(/^(15:00|14:5\d)$/);
     await expect(page.getByTestId('clock-turn-w')).toHaveText(/^(01:00|00:5\d)$/);
@@ -195,6 +200,41 @@ test.describe('Kỳ Đạo 2.5D Upgrade — Full E2E, Warnings, Rules & Multi-Vi
 
     await expect(page.getByTestId('move-history')).toContainText('Pháo 2=5');
 
+    // 6b. Test real Capture-to-Tray flow: undo back to opening, play deterministic capture b2b9
+    await page.getByTestId('undo-btn').click();
+    await page.waitForFunction(() => window.__KYDAO_TEST__?.getPublicState().moveCount === 0);
+    await expect(page.getByTestId('capture-chip-w')).toHaveCount(0);
+
+    await page.evaluate(() => window.__KYDAO_TEST__?.attemptMoveUcci('b2b9'));
+    await page.waitForFunction(
+      () => {
+        const s = window.__KYDAO_TEST__?.getPublicState();
+        return s && s.moveCount === 2 && !s.aiThinking && !s.isAnimating && !s.activeCaptureFlight;
+      },
+      null,
+      { timeout: 15_000 },
+    );
+    const afterCap = await page.evaluate(() => window.__KYDAO_TEST__?.getPublicState());
+    expect(afterCap?.capturedByRedCount).toBe(1);
+    await expect(page.getByTestId('capture-chip-w')).toHaveCount(1);
+    await expect(page.getByTestId('capture-tray-w')).toContainText('馬');
+
+    // Undo restores tray cleanly to 0
+    await page.getByTestId('undo-btn').click();
+    await page.waitForFunction(() => window.__KYDAO_TEST__?.getPublicState().moveCount === 0);
+    await expect(page.getByTestId('capture-chip-w')).toHaveCount(0);
+
+    // Re-play h2e2 for the saved-match resume verification below
+    await page.evaluate(() => window.__KYDAO_TEST__?.attemptMoveUcci('h2e2'));
+    await page.waitForFunction(
+      () => {
+        const s = window.__KYDAO_TEST__?.getPublicState();
+        return s && s.moveCount === 2 && !s.aiThinking && !s.isAnimating && s.turn === 'w';
+      },
+      null,
+      { timeout: 15_000 },
+    );
+
     // 7. Test page reload -> Saved Match Resume banner -> Restore 2 moves
     await page.reload();
     await expect(page.getByTestId('resume-match-banner')).toBeVisible();
@@ -282,6 +322,8 @@ test.describe('Kỳ Đạo 2.5D Upgrade — Full E2E, Warnings, Rules & Multi-Vi
       });
       expect(dev.scrollW).toBeLessThanOrEqual(dev.innerW + 2);
       expect(dev.scrollH).toBeLessThanOrEqual(dev.innerH + 2);
+      await expect(page.getByTestId('capture-tray-w')).toBeVisible();
+      await expect(page.getByTestId('capture-tray-b')).toBeVisible();
       for (const c of dev.corners) {
         expect(c).not.toBeNull();
         expect(c!.x).toBeGreaterThanOrEqual(dev.rect!.left + 8);
