@@ -258,11 +258,11 @@ export function createPieceFaceTexture(
 
   const ink = color === 'w' ? '#b51a13' : '#111917';
   const hairline =
-    color === 'w' ? 'rgba(176, 30, 22, 0.36)' : 'rgba(24, 38, 33, 0.30)';
+    color === 'w' ? 'rgba(176, 30, 22, 0.44)' : 'rgba(24, 38, 33, 0.38)';
 
   // Single delicate hairline engraved accent so piece face stays clean and non-coin-like
   ctx.strokeStyle = hairline;
-  ctx.lineWidth = 4.5;
+  ctx.lineWidth = 5.5;
   ctx.beginPath();
   ctx.arc(cx, cy, 354, 0, Math.PI * 2);
   ctx.stroke();

@@ -706,17 +706,18 @@ export class BoardRenderer3D {
     }
     for (const sq of [move.from, move.to]) {
       const pos = this.squareToWorld(sq);
-      const geo = new THREE.RingGeometry(0.425, 0.475, 4);
+      const geo = new THREE.RingGeometry(0.56, 0.615, 4);
       const mat = new THREE.MeshBasicMaterial({
-        color: 0x9b6b1c,
+        color: 0xa66a12,
         transparent: true,
-        opacity: 0.65,
+        opacity: 0.78,
+        toneMapped: false,
         side: THREE.DoubleSide,
       });
       const frame = new THREE.Mesh(geo, mat);
       frame.rotation.x = -Math.PI / 2;
       frame.rotation.z = Math.PI / 4;
-      frame.position.set(pos.x, 0.008, pos.z);
+      frame.position.set(pos.x, 0.0085, pos.z);
       this.lastMoveGroup.add(frame);
     }
     this.needsRender = true;

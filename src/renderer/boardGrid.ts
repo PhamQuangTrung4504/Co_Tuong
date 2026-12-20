@@ -14,10 +14,10 @@ export interface BoardGridThicknesses {
 export function computeGridCssThicknesses(pxPerWorldUnit: number): BoardGridThicknesses {
   const compact = pxPerWorldUnit < 42;
   return {
-    outerCssPx: compact ? 2.1 : 2.5,
-    mainCssPx: compact ? 1.55 : 1.85,
-    palaceCssPx: compact ? 1.4 : 1.6,
-    tickCssPx: compact ? 1.2 : 1.35,
+    outerCssPx: compact ? 2.25 : 2.5,
+    mainCssPx: compact ? 1.65 : 1.85,
+    palaceCssPx: compact ? 1.45 : 1.6,
+    tickCssPx: compact ? 1.25 : 1.35,
   };
 }
 
