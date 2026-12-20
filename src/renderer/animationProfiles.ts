@@ -191,8 +191,8 @@ export function evaluateNormalMove(
 export function computeCaptureProfile(distanceWorld: number): CaptureProfile {
   const norm = clamp((distanceWorld - 1) / 8, 0, 1);
   const attackerDurationMs = Math.round(420 + norm * 75);
-  const impactTimeMs = Math.round(attackerDurationMs * 0.58);
-  const ejectionDurationMs = 500;
+  const impactTimeMs = Math.round(attackerDurationMs * 0.5);
+  const ejectionDurationMs = 520;
   const totalDurationMs = Math.min(840, Math.max(720, impactTimeMs + ejectionDurationMs));
   const adjustedEjectionMs = totalDurationMs - impactTimeMs;
   return {
@@ -284,7 +284,7 @@ export function computeEjectionVector(
     endX,
     endZ,
     peakHeight: 0.72 + clamp(dLen * 0.08, 0, 0.32),
-    totalSpinRad: spinDir * (Math.PI * 2.45),
+    totalSpinRad: spinDir * (Math.PI * 2.15),
     clearsHorizontally,
   };
 }
@@ -302,31 +302,31 @@ export function evaluateCapturedEjection(
   const t = clamp(tRaw, 0, 1);
   const tableY = -boardThickness + basePieceY * 0.55;
 
-  // Stage 1: sharp collision recoil & compression
-  if (t < 0.12) {
-    const p = t / 0.12;
+  // Stage 1: sharp collision recoil & compression (separates cleanly from attacker)
+  if (t < 0.14) {
+    const p = t / 0.14;
     const e = easeOutQuad(p);
     return {
-      x: start.x + plan.dirX * 0.11 * e,
-      y: basePieceY + 0.08 * e,
-      z: start.z + plan.dirZ * 0.11 * e,
-      rotX: plan.dirZ * 0.28 * e,
-      rotZ: -plan.dirX * 0.28 * e,
+      x: start.x + plan.dirX * 0.24 * e,
+      y: basePieceY + 0.12 * e,
+      z: start.z + plan.dirZ * 0.24 * e,
+      rotX: plan.dirZ * 0.32 * e,
+      rotZ: -plan.dirX * 0.32 * e,
       scale: 1 - 0.05 * Math.sin(p * Math.PI),
-      shadowOpacity: Math.max(0.25, 1 - 0.55 * e),
+      shadowOpacity: Math.max(0.22, 1 - 0.62 * e),
     };
   }
 
-  // Stage 2: knocked airborne over board edge with decelerating 1.2+ revolution tumble
+  // Stage 2: knocked airborne over board edge with decelerating tumble
   if (t < 0.72) {
-    const u = (t - 0.12) / 0.6;
+    const u = (t - 0.14) / 0.58;
     const exz = easeOutQuad(u);
-    const sx = start.x + plan.dirX * 0.11;
-    const sz = start.z + plan.dirZ * 0.11;
+    const sx = start.x + plan.dirX * 0.24;
+    const sz = start.z + plan.dirZ * 0.24;
     const x = sx + (plan.bounceX - sx) * exz;
     const z = sz + (plan.bounceZ - sz) * exz;
 
-    const p0 = basePieceY + 0.08;
+    const p0 = basePieceY + 0.12;
     const p1 = basePieceY + plan.peakHeight * 1.18;
     const p2 = basePieceY + plan.peakHeight * 0.72;
     const y = sampleCubicBezier(p0, p1, p2, tableY, u);

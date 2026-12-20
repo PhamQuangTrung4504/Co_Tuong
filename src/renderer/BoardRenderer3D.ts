@@ -633,7 +633,7 @@ export class BoardRenderer3D {
       this.effectsGroup.add(capHandle.group);
     }
 
-    const chipCount = this.softwareGpu || this.quality === 'low' ? 3 : 6;
+    const chipCount = this.softwareGpu || this.quality === 'low' ? 4 : 7;
     const startRotZ = moving.group.rotation.z;
     let flipSwapped = false;
 

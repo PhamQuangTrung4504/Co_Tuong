@@ -335,15 +335,15 @@ export class AnimationController {
 
     const chips: ChipState[] = [];
     for (let i = 0; i < count; i++) {
-      const spread = (i - (count - 1) / 2) * 0.42;
+      const spread = (i - (count - 1) / 2) * 0.44;
       const angle = baseAngle + spread;
-      const speed = 0.95 + (i % 3) * 0.38;
-      const size = 0.036 + (i % 2) * 0.014;
-      const geo = new THREE.PlaneGeometry(size, size * 0.72);
+      const speed = 1.1 + (i % 3) * 0.42;
+      const size = 0.046 + (i % 2) * 0.022;
+      const geo = new THREE.PlaneGeometry(size, size * 0.74);
       const mat = new THREE.MeshBasicMaterial({
-        color: i % 2 === 0 ? 0xd8b97d : 0x8f5a30,
+        color: i % 2 === 0 ? 0xe4c583 : 0xb8763e,
         transparent: true,
-        opacity: 0.92,
+        opacity: 0.95,
         toneMapped: false,
         depthWrite: false,
         side: THREE.DoubleSide,
@@ -372,7 +372,7 @@ export class AnimationController {
       }
     };
 
-    const durationSec = 0.28;
+    const durationSec = 0.34;
     controller.add(
       id,
       durationSec * 1000,
@@ -386,7 +386,7 @@ export class AnimationController {
             z + c.vz * t,
           );
           c.mesh.rotation.z += c.spinZ * 0.016;
-          c.mat.opacity = 0.92 * fade;
+          c.mat.opacity = 0.95 * fade;
         }
       },
       cleanup,
