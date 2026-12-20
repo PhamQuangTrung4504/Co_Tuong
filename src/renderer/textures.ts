@@ -30,10 +30,24 @@ function createCanvas(width: number, height: number): HTMLCanvasElement {
   return canvas;
 }
 
+function configureCrispTexture(
+  texture: THREE.CanvasTexture,
+  maxAnisotropy: number,
+): THREE.CanvasTexture {
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.generateMipmaps = true;
+  texture.anisotropy = Math.max(1, maxAnisotropy);
+  texture.needsUpdate = true;
+  return texture;
+}
+
 export function createWoodGrainTexture(
   baseHex: string,
   grainHex: string,
   size = 512,
+  maxAnisotropy = 8,
 ): THREE.CanvasTexture {
   const canvas = createCanvas(size, size);
   const ctx = canvas.getContext('2d')!;
@@ -47,14 +61,14 @@ export function createWoodGrainTexture(
     return seed / 4294967296;
   };
 
-  for (let i = 0; i < 180; i++) {
+  for (let i = 0; i < 150; i++) {
     const y = rand() * size;
-    const h = 1 + rand() * 2.4;
+    const h = 1 + rand() * 2.2;
     ctx.fillStyle = grainHex;
-    ctx.globalAlpha = 0.03 + rand() * 0.045;
+    ctx.globalAlpha = 0.024 + rand() * 0.036;
     ctx.beginPath();
     ctx.moveTo(0, y);
-    const wave = (rand() - 0.5) * 10;
+    const wave = (rand() - 0.5) * 8;
     ctx.bezierCurveTo(size * 0.33, y + wave, size * 0.66, y - wave, size, y);
     ctx.lineTo(size, y + h);
     ctx.lineTo(0, y + h);
@@ -63,8 +77,7 @@ export function createWoodGrainTexture(
   }
   ctx.globalAlpha = 1;
 
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
+  const texture = configureCrispTexture(new THREE.CanvasTexture(canvas), maxAnisotropy);
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
   return texture;
@@ -77,9 +90,16 @@ export function createBoardShadowTexture(): THREE.CanvasTexture {
 
   ctx.clearRect(0, 0, size, size);
 
-  const grad = ctx.createRadialGradient(size / 2, size / 2, size * 0.28, size / 2, size / 2, size * 0.5);
-  grad.addColorStop(0, 'rgba(7, 18, 15, 0.46)');
-  grad.addColorStop(0.58, 'rgba(7, 18, 15, 0.22)');
+  const grad = ctx.createRadialGradient(
+    size / 2,
+    size / 2,
+    size * 0.33,
+    size / 2,
+    size / 2,
+    size * 0.5,
+  );
+  grad.addColorStop(0, 'rgba(7, 18, 15, 0.36)');
+  grad.addColorStop(0.55, 'rgba(7, 18, 15, 0.16)');
   grad.addColorStop(1, 'rgba(7, 18, 15, 0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
@@ -96,11 +116,11 @@ export function createPieceContactShadowTexture(): THREE.CanvasTexture {
   const c = size / 2;
 
   ctx.clearRect(0, 0, size, size);
-  const grad = ctx.createRadialGradient(c, c, size * 0.14, c, c, size * 0.49);
-  grad.addColorStop(0, 'rgba(24, 13, 5, 0.46)');
-  grad.addColorStop(0.55, 'rgba(24, 13, 5, 0.24)');
-  grad.addColorStop(0.84, 'rgba(24, 13, 5, 0.06)');
-  grad.addColorStop(1, 'rgba(24, 13, 5, 0)');
+  const grad = ctx.createRadialGradient(c, c, size * 0.0, c, c, size * 0.49);
+  grad.addColorStop(0, 'rgba(22, 12, 4, 0.44)');
+  grad.addColorStop(0.68, 'rgba(22, 12, 4, 0.44)');
+  grad.addColorStop(0.84, 'rgba(22, 12, 4, 0.16)');
+  grad.addColorStop(1, 'rgba(22, 12, 4, 0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
 
@@ -109,36 +129,20 @@ export function createPieceContactShadowTexture(): THREE.CanvasTexture {
   return texture;
 }
 
-function strokeEngravedPath(
-  ctx: CanvasRenderingContext2D,
-  lineWidth: number,
-  drawPath: (offset: number) => void,
-): void {
-  // Subtle light bevel edge simulates lines carved into the oak surface
-  ctx.save();
-  ctx.strokeStyle = 'rgba(255, 246, 224, 0.26)';
-  ctx.lineWidth = lineWidth;
-  drawPath(1.6);
-  ctx.restore();
-
-  ctx.lineWidth = lineWidth;
-  drawPath(0);
-}
-
 /**
- * High-resolution 2048x2304 matte light-oak Xiangqi board texture with engraved
- * espresso-brown grid lines, recessed river wash, and crisp calligraphy.
+ * High-resolution 2048x2304 matte light-oak Xiangqi board texture with single-pass
+ * razor-sharp espresso-brown grid lines, clean maple river wash, and crisp calligraphy.
  */
-export function createBoardSurfaceTexture(): THREE.CanvasTexture {
+export function createBoardSurfaceTexture(maxAnisotropy = 8): THREE.CanvasTexture {
   const w = 2048;
   const h = 2304;
   const canvas = createCanvas(w, h);
   const ctx = canvas.getContext('2d')!;
 
-  const grad = ctx.createRadialGradient(w * 0.5, h * 0.46, 160, w * 0.5, h * 0.5, h * 0.74);
-  grad.addColorStop(0, '#eed6a0');
-  grad.addColorStop(0.6, '#e0be7d');
-  grad.addColorStop(1, '#cea55e');
+  const grad = ctx.createRadialGradient(w * 0.5, h * 0.48, 180, w * 0.5, h * 0.5, h * 0.78);
+  grad.addColorStop(0, '#f1dca3');
+  grad.addColorStop(0.65, '#ebd294');
+  grad.addColorStop(1, '#e6c985');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);
 
@@ -147,29 +151,29 @@ export function createBoardSurfaceTexture(): THREE.CanvasTexture {
     seed = (seed * 1664525 + 1013904223) >>> 0;
     return seed / 4294967296;
   };
-  for (let i = 0; i < 260; i++) {
+  for (let i = 0; i < 200; i++) {
     const x = rand() * w;
-    ctx.strokeStyle = i % 2 === 0 ? '#9c6e32' : '#f9e9c4';
-    ctx.globalAlpha = 0.022 + rand() * 0.024;
-    ctx.lineWidth = 1.2 + rand() * 1.6;
+    ctx.strokeStyle = i % 2 === 0 ? '#9c6e32' : '#fcf0d0';
+    ctx.globalAlpha = 0.014 + rand() * 0.008;
+    ctx.lineWidth = 1.0 + rand() * 1.4;
     ctx.beginPath();
     ctx.moveTo(x, 0);
-    ctx.bezierCurveTo(x + (rand() - 0.5) * 16, h * 0.35, x + (rand() - 0.5) * 16, h * 0.7, x, h);
+    ctx.bezierCurveTo(x + (rand() - 0.5) * 14, h * 0.35, x + (rand() - 0.5) * 14, h * 0.7, x, h);
     ctx.stroke();
   }
   ctx.globalAlpha = 1;
 
-  // Subtle recessed inner shadow along perimeter where oak panel meets raised wooden frame
-  const edgeShade = 32;
+  // Subtle recessed inner edge where oak panel meets raised wooden frame
+  const edgeShade = 18;
   const topEdge = ctx.createLinearGradient(0, 0, 0, edgeShade);
-  topEdge.addColorStop(0, 'rgba(54, 30, 12, 0.22)');
-  topEdge.addColorStop(1, 'rgba(54, 30, 12, 0)');
+  topEdge.addColorStop(0, 'rgba(48, 28, 12, 0.12)');
+  topEdge.addColorStop(1, 'rgba(48, 28, 12, 0)');
   ctx.fillStyle = topEdge;
   ctx.fillRect(0, 0, w, edgeShade);
 
   const botEdge = ctx.createLinearGradient(0, h - edgeShade, 0, h);
-  botEdge.addColorStop(0, 'rgba(54, 30, 12, 0)');
-  botEdge.addColorStop(1, 'rgba(54, 30, 12, 0.16)');
+  botEdge.addColorStop(0, 'rgba(48, 28, 12, 0)');
+  botEdge.addColorStop(1, 'rgba(48, 28, 12, 0.1)');
   ctx.fillStyle = botEdge;
   ctx.fillRect(0, h - edgeShade, w, edgeShade);
 
@@ -182,70 +186,65 @@ export function createBoardSurfaceTexture(): THREE.CanvasTexture {
   const gx = (file: number) => padX + file * cellX;
   const gy = (rankFromTop: number) => padY + rankFromTop * cellY;
 
-  // Distinct river channel wash
+  // Gentle natural maple river wash (not a harsh white band)
   const riverGrad = ctx.createLinearGradient(0, gy(4), 0, gy(5));
-  riverGrad.addColorStop(0, 'rgba(252, 244, 224, 0.3)');
-  riverGrad.addColorStop(0.5, 'rgba(254, 248, 234, 0.48)');
-  riverGrad.addColorStop(1, 'rgba(252, 244, 224, 0.3)');
+  riverGrad.addColorStop(0, 'rgba(255, 250, 236, 0.32)');
+  riverGrad.addColorStop(0.5, 'rgba(255, 250, 236, 0.42)');
+  riverGrad.addColorStop(1, 'rgba(255, 250, 236, 0.32)');
   ctx.fillStyle = riverGrad;
   ctx.fillRect(gx(0), gy(4), cellX * 8, cellY);
 
-  ctx.strokeStyle = '#251307';
+  ctx.strokeStyle = '#2a1608';
   ctx.lineCap = 'square';
 
-  // Outer carved frame & grid boundary
-  ctx.lineWidth = 12.5;
-  ctx.strokeRect(gx(0) - 26, gy(0) - 26, cellX * 8 + 52, cellY * 9 + 52);
+  // Outer decorative frame
+  ctx.lineWidth = 11.5;
+  ctx.strokeRect(gx(0) - 24, gy(0) - 24, cellX * 8 + 48, cellY * 9 + 48);
 
-  strokeEngravedPath(ctx, 7.2, (off) => {
-    ctx.strokeRect(gx(0), gy(0) + off, cellX * 8, cellY * 9);
-  });
+  // Main grid border
+  ctx.lineWidth = 7.0;
+  ctx.strokeRect(gx(0), gy(0), cellX * 8, cellY * 9);
 
   // 10 horizontal rank lines
-  strokeEngravedPath(ctx, 6.8, (off) => {
-    for (let r = 0; r <= 9; r++) {
-      ctx.beginPath();
-      ctx.moveTo(gx(0), gy(r) + off);
-      ctx.lineTo(gx(8), gy(r) + off);
-      ctx.stroke();
-    }
-  });
+  for (let r = 0; r <= 9; r++) {
+    ctx.beginPath();
+    ctx.moveTo(gx(0), gy(r));
+    ctx.lineTo(gx(8), gy(r));
+    ctx.stroke();
+  }
 
   // Inner vertical file lines (split at river)
-  strokeEngravedPath(ctx, 6.8, (off) => {
-    for (let f = 1; f < 8; f++) {
-      ctx.beginPath();
-      ctx.moveTo(gx(f) + off, gy(0));
-      ctx.lineTo(gx(f) + off, gy(4));
-      ctx.stroke();
+  for (let f = 1; f < 8; f++) {
+    ctx.beginPath();
+    ctx.moveTo(gx(f), gy(0));
+    ctx.lineTo(gx(f), gy(4));
+    ctx.stroke();
 
-      ctx.beginPath();
-      ctx.moveTo(gx(f) + off, gy(5));
-      ctx.lineTo(gx(f) + off, gy(9));
-      ctx.stroke();
-    }
-  });
+    ctx.beginPath();
+    ctx.moveTo(gx(f), gy(5));
+    ctx.lineTo(gx(f), gy(9));
+    ctx.stroke();
+  }
 
   // Palace X-diagonals
-  strokeEngravedPath(ctx, 6.0, (off) => {
-    const drawDiag = (f1: number, r1: number, f2: number, r2: number) => {
-      ctx.beginPath();
-      ctx.moveTo(gx(f1), gy(r1) + off);
-      ctx.lineTo(gx(f2), gy(r2) + off);
-      ctx.stroke();
-    };
-    drawDiag(3, 0, 5, 2);
-    drawDiag(5, 0, 3, 2);
-    drawDiag(3, 7, 5, 9);
-    drawDiag(5, 7, 3, 9);
-  });
+  ctx.lineWidth = 6.0;
+  const drawDiag = (f1: number, r1: number, f2: number, r2: number) => {
+    ctx.beginPath();
+    ctx.moveTo(gx(f1), gy(r1));
+    ctx.lineTo(gx(f2), gy(r2));
+    ctx.stroke();
+  };
+  drawDiag(3, 0, 5, 2);
+  drawDiag(5, 0, 3, 2);
+  drawDiag(3, 7, 5, 9);
+  drawDiag(5, 7, 3, 9);
 
   // Cannon & Soldier placement ticks
   const drawStarTick = (file: number, rank: number) => {
     const cx = gx(file);
     const cy = gy(rank);
-    const gap = 15;
-    const arm = 25;
+    const gap = 16;
+    const arm = 26;
     const drawCorner = (sx: number, sy: number) => {
       ctx.beginPath();
       ctx.moveTo(cx + sx * (gap + arm), cy + sy * gap);
@@ -263,7 +262,7 @@ export function createBoardSurfaceTexture(): THREE.CanvasTexture {
     }
   };
 
-  ctx.lineWidth = 5.0;
+  ctx.lineWidth = 5.2;
   drawStarTick(1, 2);
   drawStarTick(7, 2);
   drawStarTick(1, 7);
@@ -273,29 +272,23 @@ export function createBoardSurfaceTexture(): THREE.CanvasTexture {
     drawStarTick(f, 6);
   }
 
-  // River calligraphy: 楚 河   漢 界
+  // River calligraphy: crisp single-pass 楚 河   漢 界
   ctx.save();
-  ctx.font = `700 94px ${HANZI_FONT}`;
+  ctx.font = `700 92px ${HANZI_FONT}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  const riverY = (gy(4) + gy(5)) * 0.5 + 3;
-  ctx.fillStyle = 'rgba(255, 248, 232, 0.4)';
-  ctx.fillText('楚 河', gx(2), riverY + 2);
-  ctx.fillText('漢 界', gx(6), riverY + 2);
-  ctx.fillStyle = 'rgba(37, 19, 7, 0.88)';
+  const riverY = (gy(4) + gy(5)) * 0.5 + 2;
+  ctx.fillStyle = 'rgba(42, 22, 8, 0.90)';
   ctx.fillText('楚 河', gx(2), riverY);
   ctx.fillText('漢 界', gx(6), riverY);
   ctx.restore();
 
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 8;
-  return texture;
+  return configureCrispTexture(new THREE.CanvasTexture(canvas), maxAnisotropy);
 }
 
 /**
- * Draws a centered, TextMetrics-calibrated Hanzi glyph scaled consistently to ~63%
- * of the piece face diameter with an engraved light edge highlight beneath sharp 2D ink.
+ * Draws a centered, TextMetrics-calibrated Hanzi glyph scaled uniformly to ~64%
+ * of the 768px piece face diameter with razor-sharp 2D ink.
  */
 function drawCalibratedHanzi(
   ctx: CanvasRenderingContext2D,
@@ -304,9 +297,8 @@ function drawCalibratedHanzi(
   cy: number,
   targetExtentPx: number,
   inkHex: string,
-  highlightHex: string,
 ): void {
-  const probeSize = 300;
+  const probeSize = 420;
   ctx.font = `700 ${probeSize}px ${HANZI_FONT}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'alphabetic';
@@ -321,119 +313,91 @@ function drawCalibratedHanzi(
   const drawX = cx + (m.actualBoundingBoxLeft - m.actualBoundingBoxRight) / 2;
   const drawY = cy + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2;
 
-  ctx.fillStyle = highlightHex;
-  ctx.fillText(glyph, drawX, drawY + 2.2);
-
   ctx.fillStyle = inkHex;
   ctx.fillText(glyph, drawX, drawY);
 }
 
-export function createPieceFaceTexture(color: Color, type: PieceType): THREE.CanvasTexture {
-  const size = 512;
+export function createPieceFaceTexture(
+  color: Color,
+  type: PieceType,
+  maxAnisotropy = 8,
+): THREE.CanvasTexture {
+  const size = 768;
   const canvas = createCanvas(size, size);
   const ctx = canvas.getContext('2d')!;
   const cx = size / 2;
   const cy = size / 2;
 
-  // Crafted matte ivory-boxwood dish surface
-  const bg = ctx.createRadialGradient(cx - 26, cy - 26, 20, cx, cy, size * 0.52);
-  if (color === 'w') {
-    bg.addColorStop(0, '#fdf9ee');
-    bg.addColorStop(0.72, '#f3e6c9');
-    bg.addColorStop(1, '#dfd0ab');
-  } else {
-    bg.addColorStop(0, '#fbf7ea');
-    bg.addColorStop(0.72, '#efe3c6');
-    bg.addColorStop(1, '#dac8a1');
-  }
+  // Clean bright warm ivory / matte cream-porcelain face (no dark dish-AO smudge)
+  const bg = ctx.createRadialGradient(cx, cy, 40, cx, cy, size * 0.52);
+  bg.addColorStop(0, '#fefcf7');
+  bg.addColorStop(0.75, '#faf4e6');
+  bg.addColorStop(1, '#f5ecd4');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, size, size);
 
-  // Subtle fine woodgrain on the face dish
+  // Extremely faint organic texture so face stays crisp and uncluttered
   let seed = color === 'w' ? 911 : 1777;
   const rand = () => {
     seed = (seed * 1664525 + 1013904223) >>> 0;
     return seed / 4294967296;
   };
-  for (let i = 0; i < 42; i++) {
+  for (let i = 0; i < 18; i++) {
     const y = rand() * size;
     ctx.strokeStyle = '#9a7846';
-    ctx.globalAlpha = 0.025 + rand() * 0.02;
-    ctx.lineWidth = 1 + rand() * 1.4;
+    ctx.globalAlpha = 0.012;
+    ctx.lineWidth = 1.2;
     ctx.beginPath();
     ctx.moveTo(0, y);
-    ctx.lineTo(size, y + (rand() - 0.5) * 14);
+    ctx.lineTo(size, y + (rand() - 0.5) * 10);
     ctx.stroke();
   }
   ctx.globalAlpha = 1;
 
-  // Soft perimeter AO shading inside the turned wooden rim
-  const dishAo = ctx.createRadialGradient(cx, cy, 198, cx, cy, 256);
-  dishAo.addColorStop(0, 'rgba(62, 38, 16, 0)');
-  dishAo.addColorStop(1, 'rgba(62, 38, 16, 0.24)');
-  ctx.fillStyle = dishAo;
-  ctx.fillRect(0, 0, size, size);
+  const ink = color === 'w' ? '#b31d15' : '#141e1b';
+  const ringColor = color === 'w' ? '#b31d15' : '#15201c';
 
-  const ink = color === 'w' ? '#b01e16' : '#15221e';
-
-  // Single crisp engraved border ring + delicate inner accent line
-  ctx.strokeStyle = ink;
-  ctx.lineWidth = 12;
+  // Single refined outer ring (no double/triple concentric coin rings)
+  ctx.strokeStyle = ringColor;
+  ctx.lineWidth = 11;
   ctx.beginPath();
-  ctx.arc(cx, cy, 214, 0, Math.PI * 2);
-  ctx.stroke();
-
-  ctx.strokeStyle = color === 'w' ? 'rgba(176, 30, 22, 0.34)' : 'rgba(21, 34, 30, 0.34)';
-  ctx.lineWidth = 3.2;
-  ctx.beginPath();
-  ctx.arc(cx, cy, 195, 0, Math.PI * 2);
+  ctx.arc(cx, cy, 342, 0, Math.PI * 2);
   ctx.stroke();
 
   const glyph = color === 'w' ? RED_HANZI[type] : BLACK_HANZI[type];
-  drawCalibratedHanzi(ctx, glyph, cx, cy, 286, ink, 'rgba(255, 251, 240, 0.58)');
+  drawCalibratedHanzi(ctx, glyph, cx, cy, 492, ink);
 
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 8;
-  return texture;
+  return configureCrispTexture(new THREE.CanvasTexture(canvas), maxAnisotropy);
 }
 
-export function createBanqiBackTexture(color: Color): THREE.CanvasTexture {
-  const size = 512;
+export function createBanqiBackTexture(color: Color, maxAnisotropy = 8): THREE.CanvasTexture {
+  const size = 768;
   const canvas = createCanvas(size, size);
   const ctx = canvas.getContext('2d')!;
   const cx = size / 2;
   const cy = size / 2;
 
-  const grad = ctx.createRadialGradient(cx - 24, cy - 24, 18, cx, cy, size * 0.54);
+  const grad = ctx.createRadialGradient(cx, cy, 30, cx, cy, size * 0.54);
   if (color === 'w') {
     grad.addColorStop(0, '#9e3528');
-    grad.addColorStop(0.75, '#7c241b');
-    grad.addColorStop(1, '#581610');
+    grad.addColorStop(0.78, '#81271e');
+    grad.addColorStop(1, '#681d16');
   } else {
     grad.addColorStop(0, '#25614e');
-    grad.addColorStop(0.75, '#19493b');
-    grad.addColorStop(1, '#103127');
+    grad.addColorStop(0.78, '#1b4e3f');
+    grad.addColorStop(1, '#143c30');
   }
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
 
-  const trim = color === 'w' ? '#f3dfb6' : '#e0dac5';
+  const trim = color === 'w' ? '#f5e4c0' : '#e6e0cc';
   ctx.strokeStyle = trim;
   ctx.lineWidth = 11;
   ctx.beginPath();
-  ctx.arc(cx, cy, 212, 0, Math.PI * 2);
+  ctx.arc(cx, cy, 342, 0, Math.PI * 2);
   ctx.stroke();
 
-  ctx.lineWidth = 3.5;
-  ctx.beginPath();
-  ctx.arc(cx, cy, 192, 0, Math.PI * 2);
-  ctx.stroke();
+  drawCalibratedHanzi(ctx, '隱', cx, cy, 340, trim);
 
-  drawCalibratedHanzi(ctx, '隱', cx, cy, 216, trim, 'rgba(0, 0, 0, 0.25)');
-
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 8;
-  return texture;
+  return configureCrispTexture(new THREE.CanvasTexture(canvas), maxAnisotropy);
 }

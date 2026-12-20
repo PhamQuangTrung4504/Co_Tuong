@@ -6,7 +6,6 @@ import {
   buildPieceMesh,
   createPieceVisualAssets,
   PIECE_HEIGHT,
-  PIECE_RADIUS,
   type PieceMeshHandle,
   type PieceVisualAssets,
 } from './pieceMesh';
@@ -51,7 +50,7 @@ const SHADOW_Y = 0.006;
 export class BoardRenderer3D {
   private readonly container: HTMLElement;
   private readonly scene: THREE.Scene;
-  private readonly camera: THREE.PerspectiveCamera;
+  private readonly camera: THREE.OrthographicCamera;
   private readonly renderer: THREE.WebGLRenderer;
   private readonly boardGroup = new THREE.Group();
   private readonly shadowsGroup = new THREE.Group();
@@ -110,8 +109,7 @@ export class BoardRenderer3D {
     const width = Math.max(1, container.clientWidth);
     const height = Math.max(1, container.clientHeight);
 
-    this.camera = new THREE.PerspectiveCamera(31, width / height, 0.1, 100);
-    this.updateCameraTransform();
+    this.camera = new THREE.OrthographicCamera(-6, 6, 6, -6, 0.1, 80);
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
@@ -121,10 +119,9 @@ export class BoardRenderer3D {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.99;
+    this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.setSize(width, height);
+    this.renderer.setSize(width, height, false);
     this.softwareGpu = this.isSoftwareRenderer();
     if (this.softwareGpu) {
       this.quality = 'low';
@@ -136,12 +133,12 @@ export class BoardRenderer3D {
     this.renderer.domElement.style.height = '100%';
     this.renderer.domElement.style.touchAction = 'none';
 
-    // Balanced 3-point lighting reveals turned wooden piece rims and dish depth cleanly
-    const hemi = new THREE.HemisphereLight(0xfffcf4, 0x9b8972, 0.82);
+    // Crisp studio product lighting calibrated for NoToneMapping (clear rim & face separation, no haze)
+    const hemi = new THREE.HemisphereLight(0xffffff, 0xb8a894, 1.18);
     this.scene.add(hemi);
 
-    this.dirLight = new THREE.DirectionalLight(0xfff7e6, 1.52);
-    this.dirLight.position.set(5.2, 12.5, 6.2);
+    this.dirLight = new THREE.DirectionalLight(0xfffaf0, 1.38);
+    this.dirLight.position.set(4.8, 13.5, 5.5);
     this.dirLight.castShadow = true;
     this.dirLight.shadow.mapSize.set(2048, 2048);
     this.dirLight.shadow.camera.near = 2;
@@ -151,20 +148,23 @@ export class BoardRenderer3D {
     this.dirLight.shadow.camera.right = d;
     this.dirLight.shadow.camera.top = d;
     this.dirLight.shadow.camera.bottom = -d;
-    this.dirLight.shadow.bias = -0.001;
-    this.dirLight.shadow.normalBias = 0.015;
-    this.dirLight.shadow.radius = 2.0;
+    this.dirLight.shadow.bias = -0.0008;
+    this.dirLight.shadow.normalBias = 0.012;
+    this.dirLight.shadow.radius = 1.3;
     this.scene.add(this.dirLight);
     this.applyQualitySettings();
 
-    const fillLight = new THREE.DirectionalLight(0xd2e8df, 0.36);
-    fillLight.position.set(-6, 7.5, -5);
+    const fillLight = new THREE.DirectionalLight(0xeef5f2, 0.36);
+    fillLight.position.set(-5.5, 8.0, -4.5);
     this.scene.add(fillLight);
 
-    this.boardSurfaceTex = createBoardSurfaceTexture();
+    const maxAniso = Math.min(16, this.renderer.capabilities.getMaxAnisotropy());
+    this.boardSurfaceTex = createBoardSurfaceTexture(maxAniso);
     this.boardShadowTex = createBoardShadowTexture();
-    this.walnutFrameTex = createWoodGrainTexture('#5b3b24', '#3f2616', 512);
-    this.pieceAssets = createPieceVisualAssets();
+    this.walnutFrameTex = createWoodGrainTexture('#613e25', '#472c19', 512, maxAniso);
+    this.pieceAssets = createPieceVisualAssets(maxAniso);
+
+    this.updateCameraTransform();
 
     this.buildBoardPlinth();
 
@@ -187,8 +187,8 @@ export class BoardRenderer3D {
   }
 
   private buildBoardPlinth(): void {
-    // Layer 1: Wide soft ground shadow below the entire wooden assembly
-    const dropShadowGeo = new THREE.PlaneGeometry(BOARD_SURFACE_W + 2.2, BOARD_SURFACE_D + 2.2);
+    // Layer 1: Clean restrained drop shadow below the board assembly
+    const dropShadowGeo = new THREE.PlaneGeometry(BOARD_SURFACE_W + 1.5, BOARD_SURFACE_D + 1.5);
     const dropShadowMat = new THREE.MeshBasicMaterial({
       map: this.boardShadowTex,
       transparent: true,
@@ -201,35 +201,35 @@ export class BoardRenderer3D {
     this.disposableGeometries.push(dropShadowGeo);
     this.disposableMaterials.push(dropShadowMat);
 
-    // Layer 2: Stepped dark roasted-walnut lower base
+    // Layer 2: Stepped dark walnut lower base
     const baseLipGeo = new THREE.BoxGeometry(
-      BOARD_SURFACE_W + 0.8,
-      0.15,
-      BOARD_SURFACE_D + 0.8,
+      BOARD_SURFACE_W + 0.72,
+      0.14,
+      BOARD_SURFACE_D + 0.72,
     );
     const baseLipMat = new THREE.MeshStandardMaterial({
-      color: 0x3a2314,
-      roughness: 0.78,
-      metalness: 0.01,
+      color: 0x3b2516,
+      roughness: 0.82,
+      metalness: 0.0,
     });
     const baseLipMesh = new THREE.Mesh(baseLipGeo, baseLipMat);
-    baseLipMesh.position.y = -BOARD_THICKNESS + 0.075;
+    baseLipMesh.position.y = -BOARD_THICKNESS + 0.07;
     baseLipMesh.receiveShadow = true;
     this.boardGroup.add(baseLipMesh);
     this.disposableGeometries.push(baseLipGeo);
     this.disposableMaterials.push(baseLipMat);
 
-    // Layer 3: Structural walnut body + 4 raised outer perimeter frame rails (no overlap on board surface)
+    // Layer 3: Matte walnut body + 4 sleek raised perimeter frame rails (no shadow casting on rails)
     const upperFrameH = BOARD_THICKNESS - 0.14;
     const frameGeo = new THREE.BoxGeometry(
-      BOARD_SURFACE_W + 0.56,
+      BOARD_SURFACE_W + 0.52,
       upperFrameH,
-      BOARD_SURFACE_D + 0.56,
+      BOARD_SURFACE_D + 0.52,
     );
     const frameMat = new THREE.MeshStandardMaterial({
       map: this.walnutFrameTex,
-      roughness: 0.7,
-      metalness: 0.02,
+      roughness: 0.78,
+      metalness: 0.0,
     });
     const frameMesh = new THREE.Mesh(frameGeo, frameMat);
     frameMesh.position.y = -upperFrameH / 2 - 0.002;
@@ -237,8 +237,8 @@ export class BoardRenderer3D {
     frameMesh.castShadow = true;
     this.boardGroup.add(frameMesh);
 
-    const railWidth = 0.28;
-    const railHeight = 0.07;
+    const railWidth = 0.26;
+    const railHeight = 0.056;
     const nsRailGeo = new THREE.BoxGeometry(BOARD_SURFACE_W + railWidth * 2, railHeight, railWidth);
     const ewRailGeo = new THREE.BoxGeometry(railWidth, railHeight, BOARD_SURFACE_D);
     const railOffsetW = BOARD_SURFACE_W / 2 + railWidth / 2;
@@ -251,6 +251,7 @@ export class BoardRenderer3D {
     ] as const) {
       const rail = new THREE.Mesh(geo, frameMat);
       rail.position.set(rx, 0.002, rz);
+      rail.castShadow = false;
       rail.receiveShadow = true;
       this.boardGroup.add(rail);
     }
@@ -258,11 +259,11 @@ export class BoardRenderer3D {
     this.disposableGeometries.push(frameGeo, nsRailGeo, ewRailGeo);
     this.disposableMaterials.push(frameMat);
 
-    // Layer 4 & 5: Unobstructed matte light-oak playing surface with engraved grid texture
+    // Layer 4 & 5: Unobstructed matte light-oak playing surface with crisp single-pass grid texture
     const surfaceGeo = new THREE.PlaneGeometry(BOARD_SURFACE_W, BOARD_SURFACE_D);
     const surfaceMat = new THREE.MeshStandardMaterial({
       map: this.boardSurfaceTex,
-      roughness: 0.76,
+      roughness: 0.86,
       metalness: 0.0,
     });
     this.boardPlaneMesh = new THREE.Mesh(surfaceGeo, surfaceMat);
@@ -275,13 +276,13 @@ export class BoardRenderer3D {
   }
 
   private syncPieceShadow(handle: PieceMeshHandle, x: number, z: number, liftHeight = 0): void {
-    // Match light at (+5.2, +12.5, +6.2) -> contact shadow shifts gently toward (-X, -Z)
+    // Match studio key light at (+4.8, +13.5, +5.5) -> tight contact shadow hugs base cleanly
     handle.contactShadow.position.set(
-      x - 0.022 - liftHeight * 0.08,
+      x - 0.024 - liftHeight * 0.08,
       SHADOW_Y,
       z - 0.026 - liftHeight * 0.08,
     );
-    const s = 1 + liftHeight * 0.24;
+    const s = 1 + liftHeight * 0.22;
     handle.contactShadow.scale.set(s, s, 1);
   }
 
@@ -303,43 +304,57 @@ export class BoardRenderer3D {
   }
 
   private updateCameraTransform(): void {
-    const aspect = Math.max(0.42, this.camera.aspect);
-    const fovRad = THREE.MathUtils.degToRad(this.camera.fov);
-    const tanHalfY = Math.tan(fovRad / 2);
-    const tanHalfX = tanHalfY * aspect;
+    const width = Math.max(1, this.container.clientWidth);
+    const height = Math.max(1, this.container.clientHeight);
+    const aspect = width / height;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
 
-    // 16.5 deg natural 2.5D tilt clearly reveals turned piece height, raised rim, and frame rails
-    const tiltRad = this.cameraAngle === 'top-down' ? 0.01 : THREE.MathUtils.degToRad(16.5);
+    // Subtle device-adaptive orthographic tilt eliminates trapezoid distortion while keeping 3D side height visible
+    let tiltDeg = 6.5;
+    if (this.cameraAngle === 'top-down') {
+      tiltDeg = 0.1;
+    } else if (vw <= 640 || vh <= 520) {
+      tiltDeg = 2.0;
+    } else if ((vw <= 1080 && vw < vh) || vw <= 1190) {
+      tiltDeg = 4.0;
+    }
+
+    const tiltRad = THREE.MathUtils.degToRad(tiltDeg);
     const viewDir = new THREE.Vector3(0, Math.cos(tiltRad), Math.sin(tiltRad)).normalize();
-    const target = new THREE.Vector3(0, -0.02, 0.02);
+    const target = new THREE.Vector3(0, 0, 0);
 
     const worldUp = new THREE.Vector3(0, 1, 0);
     const forward = viewDir.clone().negate();
     const right = new THREE.Vector3().crossVectors(forward, worldUp).normalize();
     const camUp = new THREE.Vector3().crossVectors(right, forward).normalize();
 
-    const halfW = BOARD_SURFACE_W / 2 + 0.42;
-    const halfD = BOARD_SURFACE_D / 2 + 0.42;
-    const fillRatio = aspect < 0.78 ? 0.96 : 0.955;
+    const halfBoardW = BOARD_SURFACE_W / 2 + 0.4;
+    const halfBoardD = BOARD_SURFACE_D / 2 + 0.4;
+    let maxHalfX = 0;
+    let maxHalfY = 0;
 
-    let requiredDist = 12;
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
-        for (const cy of [-BOARD_THICKNESS * 0.7, PIECE_HEIGHT + 0.06]) {
-          const offset = new THREE.Vector3(sx * halfW, cy, sz * halfD).sub(target);
-          const alongView = offset.dot(viewDir);
-          const latX = Math.abs(offset.dot(right));
-          const latY = Math.abs(offset.dot(camUp));
-
-          const distForX = alongView + latX / (tanHalfX * fillRatio);
-          const distForY = alongView + latY / (tanHalfY * fillRatio);
-          requiredDist = Math.max(requiredDist, distForX, distForY);
+        for (const cy of [-BOARD_THICKNESS, PIECE_HEIGHT + 0.08]) {
+          const offset = new THREE.Vector3(sx * halfBoardW, cy, sz * halfBoardD).sub(target);
+          maxHalfX = Math.max(maxHalfX, Math.abs(offset.dot(right)));
+          maxHalfY = Math.max(maxHalfY, Math.abs(offset.dot(camUp)));
         }
       }
     }
 
-    const camPos = target.clone().addScaledVector(viewDir, requiredDist);
-    this.camera.position.copy(camPos);
+    const fillRatio = vw <= 640 || vh <= 520 ? 0.96 : 0.945;
+    const halfH = Math.max(maxHalfY / fillRatio, (maxHalfX / fillRatio) / aspect);
+    const halfW = halfH * aspect;
+
+    this.camera.left = -halfW;
+    this.camera.right = halfW;
+    this.camera.top = halfH;
+    this.camera.bottom = -halfH;
+    this.camera.updateProjectionMatrix();
+
+    this.camera.position.copy(target).addScaledVector(viewDir, 24);
     this.camera.lookAt(target);
     this.camera.updateMatrixWorld();
     this.needsRender = true;
@@ -394,7 +409,7 @@ export class BoardRenderer3D {
     const maxDpr = effective === 'high' ? 2 : effective === 'medium' ? 1.5 : 1;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
 
-    const shadowRes = effective === 'high' ? 2048 : effective === 'medium' ? 1024 : 512;
+    const shadowRes = effective === 'high' ? 2048 : 1024;
     if (this.dirLight && this.dirLight.shadow.mapSize.x !== shadowRes) {
       this.dirLight.shadow.mapSize.set(shadowRes, shadowRes);
       this.dirLight.shadow.map?.dispose();
@@ -587,7 +602,7 @@ export class BoardRenderer3D {
 
     if (this.selectedSquare) {
       const center = this.squareToWorld(this.selectedSquare);
-      const geo = new THREE.RingGeometry(0.41, 0.48, 44);
+      const geo = new THREE.RingGeometry(0.43, 0.485, 44);
       const mat = new THREE.MeshBasicMaterial({
         color: 0x247357,
         transparent: true,
@@ -605,7 +620,7 @@ export class BoardRenderer3D {
       const pos = this.squareToWorld(move.to);
       const isCap = this.captureSet.has(`${move.to.file},${move.to.rank}`);
       if (isCap) {
-        const geo = new THREE.RingGeometry(0.38, 0.465, 36);
+        const geo = new THREE.RingGeometry(0.415, 0.485, 36);
         const mat = new THREE.MeshBasicMaterial({
           color: 0xb83025,
           transparent: true,
@@ -639,7 +654,7 @@ export class BoardRenderer3D {
     }
     for (const sq of [move.from, move.to]) {
       const pos = this.squareToWorld(sq);
-      const geo = new THREE.RingGeometry(0.405, 0.46, 4);
+      const geo = new THREE.RingGeometry(0.425, 0.475, 4);
       const mat = new THREE.MeshBasicMaterial({
         color: 0x9b6b1c,
         transparent: true,
@@ -660,7 +675,7 @@ export class BoardRenderer3D {
 
     if (generalSquare) {
       const pos = this.squareToWorld(generalSquare);
-      const geo = new THREE.RingGeometry(0.425, 0.51, 40);
+      const geo = new THREE.RingGeometry(0.435, 0.51, 40);
       const mat = new THREE.MeshBasicMaterial({
         color: 0xb83025,
         transparent: true,
@@ -675,7 +690,7 @@ export class BoardRenderer3D {
 
     for (const sq of attackerSquares) {
       const pos = this.squareToWorld(sq);
-      const geo = new THREE.RingGeometry(0.415, 0.49, 40);
+      const geo = new THREE.RingGeometry(0.425, 0.495, 40);
       const mat = new THREE.MeshBasicMaterial({
         color: 0xd97706,
         transparent: true,
@@ -702,7 +717,7 @@ export class BoardRenderer3D {
     const p2 = this.squareToWorld(move.to);
 
     for (const p of [p1, p2]) {
-      const geo = new THREE.RingGeometry(0.39, 0.48, 36);
+      const geo = new THREE.RingGeometry(0.42, 0.49, 36);
       const mat = new THREE.MeshBasicMaterial({
         color: 0x3ec9a7,
         transparent: true,
@@ -908,8 +923,6 @@ export class BoardRenderer3D {
     if (this.destroyed) return;
     const width = Math.max(1, this.container.clientWidth);
     const height = Math.max(1, this.container.clientHeight);
-    this.camera.aspect = width / height;
-    this.camera.updateProjectionMatrix();
     this.updateCameraTransform();
     this.renderer.setSize(width, height, false);
     this.renderer.render(this.scene, this.camera);
@@ -942,7 +955,7 @@ export class BoardRenderer3D {
   getSquareClientPosition(sq: Square): { x: number; y: number } {
     this.camera.updateMatrixWorld();
     const world = this.squareToWorld(sq);
-    world.y = PIECE_RADIUS * 0.3;
+    world.y = BASE_PIECE_Y;
     const projected = world.project(this.camera);
     const rect = this.renderer.domElement.getBoundingClientRect();
     return {
