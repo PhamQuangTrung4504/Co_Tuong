@@ -1,0 +1,36 @@
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.flyingPiece {
+  position: fixed;
+  top: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 34%, #fbf6e9 0%, #f4ead1 72%, #eadbb9 100%);
+  will-change: transform, width, height, opacity;
+  pointer-events: none;
+}
+
+.pieceRed {
+  color: #b01912;
+  border: 2.5px solid #933f25;
+}
+
+.pieceBlack {
+  color: #121b18;
+  border: 2.5px solid #42362f;
+}
+
+.glyph {
+  font-family: var(--font-hanzi);
+  font-weight: 700;
+  line-height: 1;
+  user-select: none;
+}

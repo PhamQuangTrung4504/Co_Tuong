@@ -4,10 +4,9 @@ import type { Color, Move, PieceType, Square } from '../rules/types';
 import { AnimationController, easeInOutCubic, easeOutCubic } from './AnimationController';
 import {
   computeBanqiRevealProfile,
-  computeCaptureProfile,
-  computeEjectionVector,
+  computeCaptureToTrayProfile,
   computeNormalMoveProfile,
-  evaluateCapturedEjection,
+  evaluateDefenderRecoilFade,
   evaluateNormalMove,
 } from './animationProfiles';
 import {
@@ -45,7 +44,12 @@ export interface MoveAnimationSoundHooks {
   onImpact?: () => void;
   onLanding?: () => void;
   onFlip?: () => void;
-  onBounce?: () => void;
+}
+
+export interface CaptureHandoffInfo {
+  startX: number;
+  startY: number;
+  startDiameterPx: number;
 }
 
 export interface MoveAnimationPayload {
@@ -58,6 +62,7 @@ export interface MoveAnimationPayload {
     revealedType: PieceType;
   } | null;
   soundHooks?: MoveAnimationSoundHooks;
+  onCaptureHandoff?: (info: CaptureHandoffInfo) => void;
 }
 
 export interface BoardInteractionCallbacks {
@@ -656,7 +661,6 @@ export class BoardRenderer3D {
       this.effectsGroup.add(capHandle.group);
     }
 
-    const chipCount = this.softwareGpu || this.quality === 'low' ? 4 : 7;
     const startRotZ = moving.group.rotation.z;
     let flipSwapped = false;
 
@@ -673,28 +677,39 @@ export class BoardRenderer3D {
       hooks?.onFlip?.();
     };
 
-    const cleanupCaptured = (h: PieceMeshHandle) => {
-      this.effectsGroup.remove(h.group);
-      this.shadowsGroup.remove(h.contactShadow);
-      h.contactShadowMat.dispose();
-    };
-
-    // Case 1: Capture (optionally combined with Banqi reveal)
+    // Case 1: Capture (attacker gentle flight + defender brief recoil/fade -> tray overlay handoff)
     if (capHandle) {
       const capStart = capHandle.group.position.clone();
-      const capProfile = computeCaptureProfile(dist);
-      const boardHalfW = BOARD_SURFACE_W * 0.5 + 0.24;
-      const boardHalfD = BOARD_SURFACE_D * 0.5 + 0.24;
-      const ejection = computeEjectionVector(
-        { x: capStart.x, z: capStart.z },
-        { x: dirX, z: dirZ },
-        boardHalfW,
-        boardHalfD,
-        this.camera.right,
-        this.camera.top,
-      );
+      const capProfile = computeCaptureToTrayProfile(dist);
       const moveProfile = computeNormalMoveProfile(dist);
       moveProfile.durationMs = capProfile.attackerDurationMs;
+      moveProfile.peakHeight = capProfile.peakHeight;
+
+      // Clone per-piece materials ONLY for the fading defender so shared assets never bleed opacity
+      const origBodyMat = capHandle.body.material as THREE.Material;
+      const origTopMat = capHandle.topCap.material as THREE.Material;
+      const origBottomMat = capHandle.bottomCap.material as THREE.Material;
+      const bodyFadeMat = origBodyMat.clone() as THREE.MeshStandardMaterial;
+      const topFadeMat = origTopMat.clone() as THREE.MeshBasicMaterial;
+      const bottomFadeMat = origBottomMat.clone() as THREE.MeshBasicMaterial;
+      bodyFadeMat.transparent = true;
+      topFadeMat.transparent = true;
+      bottomFadeMat.transparent = true;
+      capHandle.body.material = bodyFadeMat;
+      capHandle.topCap.material = topFadeMat;
+      capHandle.bottomCap.material = bottomFadeMat;
+
+      let defenderCleaned = false;
+      const cleanupCaptured = () => {
+        if (defenderCleaned) return;
+        defenderCleaned = true;
+        this.effectsGroup.remove(capHandle.group);
+        this.shadowsGroup.remove(capHandle.contactShadow);
+        capHandle.contactShadowMat.dispose();
+        bodyFadeMat.dispose();
+        topFadeMat.dispose();
+        bottomFadeMat.dispose();
+      };
 
       hooks?.onPickup?.();
       this.anim.scheduleEvent(`${groupId}:impact-fx`, capProfile.impactTimeMs, () => {
@@ -707,19 +722,6 @@ export class BoardRenderer3D {
           this.anim,
           `${groupId}:cap-ring`,
         );
-        AnimationController.createWoodImpactBurst(
-          this.effectsGroup,
-          targetVec.x,
-          targetVec.z,
-          ejection.dirX,
-          ejection.dirZ,
-          chipCount,
-          this.anim,
-          `${groupId}:chips`,
-        );
-      });
-      this.anim.scheduleEvent(`${groupId}:bounce-sfx`, capProfile.bounceTimeMs, () => {
-        hooks?.onBounce?.();
       });
 
       this.anim.runParallel(
@@ -758,28 +760,33 @@ export class BoardRenderer3D {
           {
             id: 'defender',
             delayMs: capProfile.impactTimeMs,
-            durationMs: capProfile.ejectionDurationMs,
+            durationMs: capProfile.recoilFadeDurationMs,
             onUpdate: (p) => {
-              const e = evaluateCapturedEjection(
+              const e = evaluateDefenderRecoilFade(
                 capStart,
-                ejection,
+                { x: dirX, z: dirZ },
                 BASE_PIECE_Y,
-                BOARD_THICKNESS,
                 p,
               );
               capHandle.group.position.set(e.x, e.y, e.z);
               capHandle.group.rotation.set(e.rotX, 0, e.rotZ);
-              capHandle.group.scale.setScalar(e.scale);
-              this.syncPieceShadow(
-                capHandle,
-                capStart.x,
-                capStart.z,
-                Math.max(0, e.y - BASE_PIECE_Y),
-                e.shadowOpacity,
-              );
+              capHandle.group.scale.set(e.scaleX, e.scaleY, e.scaleZ);
+              bodyFadeMat.opacity = e.opacity;
+              topFadeMat.opacity = e.opacity;
+              bottomFadeMat.opacity = e.opacity;
+              this.syncPieceShadow(capHandle, capStart.x, capStart.z, Math.max(0, e.y - BASE_PIECE_Y), e.shadowOpacity);
             },
-            onComplete: () => cleanupCaptured(capHandle),
-            onCancel: () => cleanupCaptured(capHandle),
+            onComplete: () => {
+              const handoffPos = this.projectWorldPoint(capHandle.group.position);
+              const startDiameterPx = this.getRenderMetrics().pieceDiameterCssPx;
+              cleanupCaptured();
+              payload.onCaptureHandoff?.({
+                startX: handoffPos.x,
+                startY: handoffPos.y,
+                startDiameterPx,
+              });
+            },
+            onCancel: cleanupCaptured,
           },
         ],
         () => {
@@ -789,7 +796,7 @@ export class BoardRenderer3D {
       );
 
       this.needsRender = true;
-      return capProfile.totalDurationMs;
+      return capProfile.attackerDurationMs;
     }
 
     // Case 2: Banqi Flip-Reveal (non-capture)
@@ -1295,17 +1302,21 @@ export class BoardRenderer3D {
     this.rafId = requestAnimationFrame(tick);
   }
 
-  /** Helper for automated E2E verification of board coordinates */
-  getSquareClientPosition(sq: Square): { x: number; y: number } {
+  private projectWorldPoint(point: THREE.Vector3): { x: number; y: number } {
     this.camera.updateMatrixWorld();
-    const world = this.squareToWorld(sq);
-    world.y = BASE_PIECE_Y;
-    const projected = world.project(this.camera);
+    const projected = point.clone().project(this.camera);
     const rect = this.renderer.domElement.getBoundingClientRect();
     return {
       x: rect.left + ((projected.x + 1) * 0.5) * rect.width,
       y: rect.top + ((-projected.y + 1) * 0.5) * rect.height,
     };
+  }
+
+  /** Helper for automated E2E verification of board coordinates */
+  getSquareClientPosition(sq: Square): { x: number; y: number } {
+    const world = this.squareToWorld(sq);
+    world.y = BASE_PIECE_Y;
+    return this.projectWorldPoint(world);
   }
 
   getRenderMetrics(): RenderMetricsSnapshot {

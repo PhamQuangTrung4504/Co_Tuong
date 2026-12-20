@@ -5,95 +5,127 @@
   overflow: hidden;
 }
 
+/* Wide Desktop (>= 1180px): True 3-column Game Arena with dominant full-height board */
 .layout {
   position: relative;
   z-index: 1;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 292px;
+  grid-template-columns: 248px minmax(0, 1fr) 264px;
+  grid-template-rows: auto 1fr auto;
   height: 100dvh;
-  max-width: 1360px;
+  max-width: 1540px;
   margin: 0 auto;
   padding: 0.55rem 0.9rem;
-  gap: 0.85rem;
+  gap: 0.72rem 0.85rem;
   overflow: hidden;
 }
 
-.arena {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  gap: 0.42rem;
+.opponentBar {
+  grid-column: 1;
+  grid-row: 1;
+  align-self: start;
 }
 
-/* Matte Player Plaques */
-.playerBar {
+.selfBar {
+  grid-column: 1;
+  grid-row: 3;
+  align-self: end;
+}
+
+.boardStage {
+  position: relative;
+  grid-column: 2;
+  grid-row: 1 / -1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.sidebar {
+  grid-column: 3;
+  grid-row: 1 / -1;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.65rem;
-  padding: 0.32rem 0.68rem;
+  flex-direction: column;
+  min-height: 0;
+  border-radius: var(--radius-md);
   background: var(--surface-paper);
   border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+}
+
+/* Handcrafted Arena Player Plaques */
+.playerBar {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.52rem;
+  padding: 0.68rem 0.76rem;
+  background: var(--surface-paper);
+  border: 1px solid rgba(88, 56, 34, 0.22);
   border-radius: var(--radius-md);
-  box-shadow: var(--shadow-subtle);
-  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+  box-shadow: var(--shadow-card);
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
 }
 
 .barActive {
-  background: #ffffff;
+  background: #fffdf8;
   border-color: var(--accent-jade);
-  box-shadow: 0 2px 10px rgba(10, 24, 20, 0.2), 0 0 0 1px rgba(36, 115, 87, 0.28);
+  box-shadow: 0 6px 20px rgba(8, 22, 18, 0.26), 0 0 0 1.5px rgba(36, 115, 87, 0.34);
 }
 
 .identity {
   display: flex;
   align-items: center;
-  gap: 0.64rem;
+  gap: 0.58rem;
   min-width: 0;
 }
 
 .avatar {
-  width: 2.35rem;
-  height: 2.35rem;
+  width: 2.5rem;
+  height: 2.5rem;
   border-radius: 50%;
   display: grid;
   place-items: center;
   font-family: var(--font-hanzi);
-  font-size: 1.24rem;
+  font-size: 1.32rem;
   font-weight: 700;
   flex-shrink: 0;
-  background: #fcf8ee;
-  box-shadow: var(--shadow-subtle);
+  background: radial-gradient(circle at 38% 34%, #fcf8ee 0%, #f1e3c4 100%);
+  box-shadow: 0 2px 5px rgba(24, 14, 6, 0.22);
 }
 
 .avatarRed {
-  color: var(--accent-vermilion);
-  border: 2px solid var(--accent-vermilion);
+  color: #b01912;
+  border: 2.5px solid #933f25;
 }
 
 .avatarBlack {
-  color: var(--text-ink);
-  border: 2px solid var(--text-ink);
+  color: #121b18;
+  border: 2.5px solid #42362f;
 }
 
 .meta {
   display: flex;
   flex-direction: column;
-  gap: 0.14rem;
+  gap: 0.16rem;
   min-width: 0;
+  flex: 1;
 }
 
 .nameRow {
   display: flex;
   align-items: center;
-  gap: 0.42rem;
+  gap: 0.36rem;
   flex-wrap: wrap;
 }
 
 .playerName {
   font-weight: 700;
-  font-size: 0.94rem;
+  font-size: 0.9rem;
   color: var(--text-ink);
   white-space: nowrap;
   overflow: hidden;
@@ -101,26 +133,26 @@
 }
 
 .engineBadge {
-  font-size: 0.74rem;
+  font-size: 0.7rem;
   font-weight: 600;
-  color: #6b471b;
+  color: #603e1a;
   background: var(--surface-parchment);
-  border: 1px solid var(--border-subtle);
+  border: 1px solid rgba(88, 56, 34, 0.18);
   border-radius: 999px;
-  padding: 0.08rem 0.5rem;
+  padding: 0.06rem 0.44rem;
 }
 
 .thinkingBadge {
   display: inline-flex;
   align-items: center;
-  gap: 0.32rem;
-  font-size: 0.74rem;
+  gap: 0.3rem;
+  font-size: 0.7rem;
   font-weight: 600;
   color: #824d06;
   background: var(--accent-amber-soft);
   border: 1px solid rgba(184, 115, 20, 0.32);
   border-radius: 999px;
-  padding: 0.08rem 0.5rem;
+  padding: 0.06rem 0.44rem;
 }
 
 .pulseDot {
@@ -144,20 +176,20 @@
 }
 
 .yourTurnBadge {
-  font-size: 0.74rem;
+  font-size: 0.7rem;
   font-weight: 700;
   color: #ffffff;
   background: var(--accent-jade);
   border-radius: 999px;
-  padding: 0.08rem 0.54rem;
+  padding: 0.06rem 0.48rem;
 }
 
 .subRow {
   display: flex;
   align-items: center;
-  gap: 0.45rem;
+  gap: 0.4rem;
   flex-wrap: wrap;
-  font-size: 0.76rem;
+  font-size: 0.74rem;
   color: var(--text-secondary);
 }
 
@@ -171,40 +203,18 @@
   color: var(--accent-jade);
 }
 
-.capturedStrip {
+.clockSlot {
   display: flex;
-  align-items: center;
-  gap: 0.2rem;
-  flex-wrap: wrap;
+  width: 100%;
 }
 
-.capChip {
-  display: inline-grid;
-  place-items: center;
-  width: 1.32rem;
-  height: 1.32rem;
-  border-radius: 50%;
-  font-family: var(--font-hanzi);
-  font-size: 0.76rem;
-  font-weight: 700;
-  background: #fcf8ee;
+.clockSlot > * {
+  width: 100%;
 }
 
-.capRed {
-  color: var(--accent-vermilion);
-  border: 1px solid rgba(184, 48, 37, 0.55);
-}
-
-.capBlack {
-  color: var(--text-ink);
-  border: 1px solid rgba(31, 42, 39, 0.55);
-}
-
-.boardStage {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
+.traySlot {
+  width: 100%;
+  min-width: 0;
 }
 
 .canvasHost {
@@ -215,7 +225,7 @@
 /* Overlays & Alerts */
 .warningPopup {
   position: absolute;
-  top: 0.35rem;
+  top: 0.45rem;
   left: 50%;
   transform: translateX(-50%);
   z-index: 15;
@@ -411,18 +421,7 @@
   display: none;
 }
 
-/* Desktop Right Console Panel (Clean Matte Paper + Dark Jade Header) */
-.sidebar {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  border-radius: var(--radius-md);
-  background: var(--surface-paper);
-  border: 1px solid var(--border-subtle);
-  box-shadow: var(--shadow-card);
-  overflow: hidden;
-}
-
+/* Right Controls & History Panel */
 .sideHeader {
   display: flex;
   align-items: center;
@@ -441,14 +440,14 @@
 
 .sideMode {
   font-family: var(--font-display);
-  font-size: 1.04rem;
+  font-size: 1.02rem;
   font-weight: 700;
   line-height: 1.2;
   color: var(--text-on-dark);
 }
 
 .sideSub {
-  font-size: 0.76rem;
+  font-size: 0.74rem;
   font-weight: 500;
   color: var(--text-on-dark-muted);
 }
@@ -458,8 +457,8 @@
   flex-direction: column;
   flex: 1;
   min-height: 0;
-  padding: 0.65rem;
-  gap: 0.58rem;
+  padding: 0.62rem;
+  gap: 0.56rem;
 }
 
 .historySection {
@@ -483,12 +482,11 @@
   align-items: center;
 }
 
-/* On desktop, clean 2-column grid with prominent Hint CTA on top row (no button text wrapping) */
 .primaryDock {
   order: 2;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.42rem;
+  gap: 0.4rem;
 }
 
 .hintBtn {
@@ -499,13 +497,13 @@
   order: 3;
   display: flex;
   flex-direction: column;
-  gap: 0.48rem;
+  gap: 0.46rem;
 }
 
 .secondaryActions {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.42rem;
+  gap: 0.4rem;
 }
 
 .resignSpan {
@@ -513,21 +511,21 @@
 }
 
 .actionBtn {
-  padding: 0.46rem 0.45rem;
-  font-size: 0.82rem;
+  padding: 0.45rem 0.42rem;
+  font-size: 0.81rem;
 }
 
 .utilityRow {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.4rem;
-  padding-top: 0.45rem;
+  gap: 0.38rem;
+  padding-top: 0.42rem;
   border-top: 1px solid var(--border-subtle);
 }
 
 .utilBtn {
-  font-size: 0.77rem;
-  padding: 0.36rem 0.42rem;
+  font-size: 0.75rem;
+  padding: 0.34rem 0.38rem;
 }
 
 .mobileOnlyBtn,
@@ -535,37 +533,61 @@
   display: none;
 }
 
-/* Tablet Landscape (1024x768, 1180x820): compact sidebar keeps board dominant */
-@media (max-width: 1190px) and (orientation: landscape) {
+/* Tablet Landscape (901..1179px landscape): 2-column layout with horizontal bars + compact always-visible trays */
+@media (max-width: 1179px) and (orientation: landscape) {
   .layout {
-    grid-template-columns: minmax(0, 1fr) 262px;
+    grid-template-columns: minmax(0, 1fr) 256px;
+    grid-template-rows: auto 1fr auto;
     padding: 0.45rem 0.65rem;
-    gap: 0.62rem;
+    gap: 0.42rem 0.62rem;
+  }
+
+  .opponentBar {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .boardStage {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .selfBar {
+    grid-column: 1;
+    grid-row: 3;
+  }
+
+  .sidebar {
+    grid-column: 2;
+    grid-row: 1 / -1;
   }
 
   .playerBar {
-    padding: 0.34rem 0.62rem;
-  }
-}
-
-/* Portrait Tablet / iPad (768x1024, 820x1180, 1024x1366) & Smartphone Portrait (320..430) */
-@media (max-width: 900px), (max-width: 1080px) and (orientation: portrait) {
-  .layout {
-    display: flex;
-    flex-direction: column;
-    height: 100dvh;
-    padding: calc(0.4rem + env(safe-area-inset-top)) 0.55rem calc(0.4rem + env(safe-area-inset-bottom));
-    gap: 0.38rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'id clock'
+      'tray tray';
+    align-items: center;
+    padding: 0.32rem 0.58rem;
+    gap: 0.28rem 0.5rem;
   }
 
-  .arena {
-    flex: 1;
-    min-height: 0;
-    gap: 0.35rem;
+  .identity {
+    grid-area: id;
   }
 
-  .playerBar {
-    padding: 0.32rem 0.55rem;
+  .clockSlot {
+    grid-area: clock;
+    width: auto;
+  }
+
+  .clockSlot > * {
+    width: auto;
+  }
+
+  .traySlot {
+    grid-area: tray;
   }
 
   .avatar {
@@ -573,13 +595,65 @@
     height: 2.05rem;
     font-size: 1.08rem;
   }
+}
+
+/* Portrait Tablet / iPad & Smartphone Portrait */
+@media (max-width: 900px), (max-width: 1080px) and (orientation: portrait) {
+  .layout {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    padding: calc(0.36rem + env(safe-area-inset-top)) 0.5rem calc(0.36rem + env(safe-area-inset-bottom));
+    gap: 0.32rem;
+  }
+
+  .boardStage {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .playerBar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'id clock'
+      'tray tray';
+    align-items: center;
+    padding: 0.28rem 0.48rem;
+    gap: 0.22rem 0.44rem;
+    flex-shrink: 0;
+  }
+
+  .identity {
+    grid-area: id;
+    gap: 0.46rem;
+  }
+
+  .clockSlot {
+    grid-area: clock;
+    width: auto;
+  }
+
+  .clockSlot > * {
+    width: auto;
+  }
+
+  .traySlot {
+    grid-area: tray;
+  }
+
+  .avatar {
+    width: 1.92rem;
+    height: 1.92rem;
+    font-size: 1.02rem;
+  }
 
   .playerName {
-    font-size: 0.86rem;
+    font-size: 0.84rem;
   }
 
   .subRow {
-    font-size: 0.72rem;
+    font-size: 0.7rem;
   }
 
   .sidebar {
@@ -593,14 +667,14 @@
   }
 
   .sideBody {
-    padding: 0.38rem;
+    padding: 0.34rem;
     gap: 0;
   }
 
   .primaryDock {
     order: 1;
     grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 0.32rem;
+    gap: 0.3rem;
   }
 
   .hintBtn {
@@ -612,9 +686,9 @@
     display: inline-flex;
     flex-direction: column;
     gap: 0.16rem;
-    padding: 0.38rem 0.2rem;
-    min-height: 46px;
-    font-size: 0.72rem;
+    padding: 0.36rem 0.18rem;
+    min-height: 44px;
+    font-size: 0.71rem;
   }
 
   .mobileBtnActive {
@@ -649,7 +723,7 @@
     position: fixed;
     left: 0.55rem;
     right: 0.55rem;
-    bottom: calc(4.35rem + env(safe-area-inset-bottom));
+    bottom: calc(4.2rem + env(safe-area-inset-bottom));
     max-height: min(62dvh, 460px);
     z-index: 35;
     flex-direction: column;
@@ -686,7 +760,7 @@
   }
 }
 
-/* Very narrow smartphones (320px..375px): keep bars single-line & crisp */
+/* Very narrow smartphones (320px..400px) */
 @media (max-width: 400px) {
   .engineBadge,
   .telemetry {
@@ -700,23 +774,19 @@
   .primaryDock .actionBtn,
   .mobileOnlyBtn {
     font-size: 0.68rem;
-    padding: 0.34rem 0.1rem;
+    padding: 0.32rem 0.08rem;
   }
 }
 
-/* Smartphone Landscape (e.g., 844x390, 667x375): board full height on left, controls+clocks on right */
+/* Smartphone Landscape (e.g. 844x390, 667x375): full-height board on left, clocks + visible capture trays + controls on right */
 @media (max-height: 520px) and (orientation: landscape) {
   .layout {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 268px;
     grid-template-rows: auto 1fr auto auto;
-    padding: 0.35rem calc(0.5rem + env(safe-area-inset-right)) 0.35rem calc(0.5rem + env(safe-area-inset-left));
-    gap: 0.38rem 0.6rem;
+    padding: 0.32rem calc(0.45rem + env(safe-area-inset-right)) 0.32rem calc(0.45rem + env(safe-area-inset-left));
+    gap: 0.32rem 0.56rem;
     height: 100dvh;
-  }
-
-  .arena {
-    display: contents;
   }
 
   .boardStage {
@@ -736,14 +806,38 @@
   }
 
   .playerBar {
-    padding: 0.28rem 0.48rem;
-    gap: 0.4rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'id clock'
+      'tray tray';
+    align-items: center;
+    padding: 0.24rem 0.42rem;
+    gap: 0.2rem 0.36rem;
+  }
+
+  .identity {
+    grid-area: id;
+    gap: 0.38rem;
+  }
+
+  .clockSlot {
+    grid-area: clock;
+    width: auto;
+  }
+
+  .clockSlot > * {
+    width: auto;
+  }
+
+  .traySlot {
+    grid-area: tray;
   }
 
   .avatar {
-    width: 1.85rem;
-    height: 1.85rem;
-    font-size: 0.96rem;
+    width: 1.72rem;
+    height: 1.72rem;
+    font-size: 0.92rem;
   }
 
   .engineBadge,
@@ -752,14 +846,15 @@
   }
 
   .playerName {
-    font-size: 0.8rem;
-    max-width: 110px;
+    font-size: 0.78rem;
+    max-width: 106px;
   }
 
   .sidebar {
     grid-column: 2;
     grid-row: 4;
     min-height: 0;
+    overflow: visible;
   }
 
   .sideHeader {
@@ -767,12 +862,12 @@
   }
 
   .sideBody {
-    padding: 0.36rem;
+    padding: 0.32rem;
   }
 
   .primaryDock {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 0.3rem;
+    gap: 0.26rem;
   }
 
   .hintBtn {
@@ -783,9 +878,9 @@
   .mobileOnlyBtn {
     display: inline-flex;
     flex-direction: row;
-    padding: 0.32rem 0.3rem;
-    min-height: 36px;
-    font-size: 0.74rem;
+    padding: 0.28rem 0.26rem;
+    min-height: 34px;
+    font-size: 0.72rem;
   }
 
   .drawerBackdrop {

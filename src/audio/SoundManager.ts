@@ -68,8 +68,8 @@ export class SoundManager {
     this.playWoodTap(260, 115, 0.085, 0.28);
   }
 
-  playCaptureRoll(): void {
-    this.playWoodTap(165, 95, 0.068, 0.085);
+  playTrayArrive(): void {
+    this.playWoodTap(310, 190, 0.05, 0.09);
   }
 
   playCapture(): void {

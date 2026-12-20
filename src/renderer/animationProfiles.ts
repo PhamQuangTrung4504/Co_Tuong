@@ -1,5 +1,4 @@
 import {
-  easeInCubic,
   easeInOutCubic,
   easeOutCubic,
   easeOutQuad,
@@ -33,36 +32,36 @@ export interface PieceMotionSample {
   shadowScale: number;
 }
 
-export interface CaptureProfile {
+export interface CaptureToTrayProfile {
   attackerDurationMs: number;
   impactTimeMs: number;
-  recoilDurationMs: number;
-  ejectionDurationMs: number;
+  recoilFadeDurationMs: number;
+  handoffTimeMs: number;
+  transferDurationMs: number;
   totalDurationMs: number;
-  bounceTimeMs: number;
   peakHeight: number;
 }
 
-export interface EjectionPlan {
-  dirX: number;
-  dirZ: number;
-  bounceX: number;
-  bounceZ: number;
-  endX: number;
-  endZ: number;
-  peakHeight: number;
-  totalSpinRad: number;
-  clearsHorizontally: boolean;
-}
-
-export interface EjectionSample {
+export interface DefenderRecoilSample {
   x: number;
   y: number;
   z: number;
   rotX: number;
   rotZ: number;
-  scale: number;
+  scaleX: number;
+  scaleY: number;
+  scaleZ: number;
+  opacity: number;
   shadowOpacity: number;
+}
+
+export interface ScreenTransferSample {
+  x: number;
+  y: number;
+  sizePx: number;
+  rotationDeg: number;
+  opacity: number;
+  shadowBlurPx: number;
 }
 
 export interface BanqiRevealProfile {
@@ -74,7 +73,7 @@ export interface BanqiRevealProfile {
   landingTouchdown: number;
 }
 
-const MAX_TILT_RAD = (6.2 * Math.PI) / 180;
+const MAX_TILT_RAD = (4.0 * Math.PI) / 180;
 
 function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
@@ -84,7 +83,7 @@ export function computeNormalMoveProfile(distanceWorld: number): NormalMoveProfi
   const norm = clamp((distanceWorld - 1) / 8, 0, 1);
   return {
     durationMs: Math.round(380 + norm * 120),
-    peakHeight: 0.45 + norm * 0.29,
+    peakHeight: 0.25 + norm * 0.17,
     anticipationEnd: 0.12,
     flightEnd: 0.84,
     landingTouchdown: 0.85,
@@ -92,8 +91,8 @@ export function computeNormalMoveProfile(distanceWorld: number): NormalMoveProfi
 }
 
 /**
- * 6-stage physical move: anticipation lift -> takeoff -> Cubic Bezier 3D arc
- * with subtle <= 6.2 deg lean -> touchdown compression -> micro-bounce -> settle.
+ * 6-stage gentle hand-placed move: subtle anticipation lift -> Cubic Bezier 3D arc
+ * (0.25-0.42 height, <= 4.0 deg lean) -> soft touchdown compression -> micro-settle.
  */
 export function evaluateNormalMove(
   start: Vec3Like,
@@ -113,15 +112,15 @@ export function evaluateNormalMove(
     const e = easeOutQuad(p);
     return {
       x: start.x,
-      yOffset: 0.11 * e,
+      yOffset: 0.08 * e,
       z: start.z,
-      rotX: -0.025 * uz * e,
-      rotZ: 0.025 * ux * e,
-      scaleX: 1 - 0.015 * e,
-      scaleY: 1 + 0.03 * e,
-      scaleZ: 1 - 0.015 * e,
-      shadowOpacity: 1 - 0.18 * e,
-      shadowScale: 1 + 0.06 * e,
+      rotX: -0.018 * uz * e,
+      rotZ: 0.018 * ux * e,
+      scaleX: 1 - 0.01 * e,
+      scaleY: 1 + 0.02 * e,
+      scaleZ: 1 - 0.01 * e,
+      shadowOpacity: 1 - 0.14 * e,
+      shadowScale: 1 + 0.05 * e,
     };
   }
 
@@ -131,9 +130,9 @@ export function evaluateNormalMove(
     const x = start.x + dx * exz;
     const z = start.z + dz * exz;
 
-    const p0 = 0.11;
-    const p1 = profile.peakHeight * 1.18;
-    const p2 = profile.peakHeight * 1.08;
+    const p0 = 0.08;
+    const p1 = profile.peakHeight * 1.15;
+    const p2 = profile.peakHeight * 1.06;
     const p3 = 0.0;
     const yOffset = Math.max(0, sampleCubicBezier(p0, p1, p2, p3, u));
 
@@ -150,12 +149,12 @@ export function evaluateNormalMove(
       scaleX: 1,
       scaleY: 1,
       scaleZ: 1,
-      shadowOpacity: clamp(1 - yOffset * 0.72, 0.34, 1),
-      shadowScale: 1 + yOffset * 0.28,
+      shadowOpacity: clamp(1 - yOffset * 0.72, 0.48, 1),
+      shadowScale: 1 + yOffset * 0.24,
     };
   }
 
-  // Landing compression + micro-bounce settle
+  // Gentle landing compression + micro-settle
   const u = (t - profile.flightEnd) / (1 - profile.flightEnd);
   if (u < 0.38) {
     const c = Math.sin((u / 0.38) * Math.PI);
@@ -165,15 +164,15 @@ export function evaluateNormalMove(
       z: target.z,
       rotX: 0,
       rotZ: 0,
-      scaleX: 1 + 0.045 * c,
-      scaleY: 1 - 0.09 * c,
-      scaleZ: 1 + 0.045 * c,
+      scaleX: 1 + 0.032 * c,
+      scaleY: 1 - 0.065 * c,
+      scaleZ: 1 + 0.032 * c,
       shadowOpacity: 1,
-      shadowScale: 1 + 0.03 * c,
+      shadowScale: 1 + 0.024 * c,
     };
   }
   const b = (u - 0.38) / 0.62;
-  const bounceY = Math.sin(b * Math.PI) * 0.032 * (1 - b * 0.45);
+  const bounceY = Math.sin(b * Math.PI) * 0.018 * (1 - b * 0.5);
   return {
     x: target.x,
     yOffset: bounceY,
@@ -183,206 +182,121 @@ export function evaluateNormalMove(
     scaleX: 1,
     scaleY: 1,
     scaleZ: 1,
-    shadowOpacity: clamp(1 - bounceY * 1.4, 0.9, 1),
-    shadowScale: 1 + bounceY * 0.4,
+    shadowOpacity: clamp(1 - bounceY * 1.4, 0.94, 1),
+    shadowScale: 1 + bounceY * 0.35,
   };
 }
 
-export function computeCaptureProfile(distanceWorld: number): CaptureProfile {
-  const norm = clamp((distanceWorld - 1) / 8, 0, 1);
-  const attackerDurationMs = Math.round(420 + norm * 75);
-  const impactTimeMs = Math.round(attackerDurationMs * 0.5);
-  const ejectionDurationMs = 520;
-  const totalDurationMs = Math.min(840, Math.max(720, impactTimeMs + ejectionDurationMs));
-  const adjustedEjectionMs = totalDurationMs - impactTimeMs;
+export function computeCaptureToTrayProfile(
+  boardDistanceWorld: number,
+  screenDistPx = 420,
+): CaptureToTrayProfile {
+  const boardNorm = clamp((boardDistanceWorld - 1) / 8, 0, 1);
+  const screenNorm = clamp((screenDistPx - 160) / 700, 0, 1);
+  const attackerDurationMs = Math.round(390 + boardNorm * 80);
+  const impactTimeMs = Math.round(attackerDurationMs * 0.56);
+  const recoilFadeDurationMs = 80;
+  const handoffTimeMs = impactTimeMs + recoilFadeDurationMs;
+  const transferDurationMs = Math.round(360 + screenNorm * 130);
   return {
     attackerDurationMs,
     impactTimeMs,
-    recoilDurationMs: Math.round(adjustedEjectionMs * 0.12),
-    ejectionDurationMs: adjustedEjectionMs,
-    totalDurationMs,
-    bounceTimeMs: impactTimeMs + Math.round(adjustedEjectionMs * 0.72),
-    peakHeight: 0.58 + norm * 0.22,
+    recoilFadeDurationMs,
+    handoffTimeMs,
+    transferDurationMs,
+    totalDurationMs: Math.max(attackerDurationMs, handoffTimeMs + transferDurationMs),
+    peakHeight: 0.28 + boardNorm * 0.14,
   };
 }
 
 /**
- * Computes a deterministic board-edge knockback direction guaranteed to clear a wooden
- * rail and stay inside the visible orthographic camera frustum across desktop & mobile.
+ * Brief 3D defender recoil/compression and gentle fade (1.0 -> 0.76) right before
+ * handing off seamlessly to the screen-space CaptureFlightOverlay transfer.
  */
-export function computeEjectionVector(
-  capPos: { x: number; z: number },
-  attackerDir: { x: number; z: number },
-  boardHalfW: number,
-  boardHalfD: number,
-  orthoRight: number,
-  orthoTop: number,
-): EjectionPlan {
-  const safeRight = Math.max(boardHalfW + 0.35, orthoRight - 0.36);
-  const safeTop = Math.max(boardHalfD + 0.35, orthoTop - 0.36);
-  const visibleRight = Math.max(0.5, orthoRight - 0.36);
-  const visibleTop = Math.max(0.5, orthoTop - 0.36);
-  const horizMargin = orthoRight - boardHalfW;
-  const vertMargin = orthoTop - boardHalfD;
-
-  const clearsHorizontally = horizMargin >= 0.85 || vertMargin < 1.25;
-  const len = Math.hypot(attackerDir.x, attackerDir.z) || 1;
-  const ax = attackerDir.x / len;
-  const az = attackerDir.z / len;
-
-  let bounceX: number;
-  let bounceZ: number;
-  let endX: number;
-  let endZ: number;
-
-  if (clearsHorizontally) {
-    // Eject cleanly over the nearest open left/right wooden rail
-    const signX =
-      Math.abs(capPos.x) > 0.6
-        ? Math.sign(capPos.x)
-        : Math.abs(ax) > 0.25
-          ? Math.sign(ax)
-          : capPos.z >= 0
-            ? 1
-            : -1;
-    const desiredBounceX = signX * (boardHalfW + Math.min(0.68, Math.max(0.38, horizMargin * 0.55)));
-    const desiredEndX = signX * Math.min(safeRight, Math.abs(desiredBounceX) + 0.42);
-    const driftZ = clamp(az * 1.15 + (capPos.z >= 0 ? 0.35 : -0.35), -1.1, 1.1);
-
-    bounceX = clamp(desiredBounceX, -visibleRight, visibleRight);
-    endX = clamp(desiredEndX, -visibleRight, visibleRight);
-    bounceZ = clamp(capPos.z + driftZ * 0.72, -visibleTop, visibleTop);
-    endZ = clamp(capPos.z + driftZ * 1.18, -visibleTop, visibleTop);
-  } else {
-    // Narrow portrait smartphone: eject cleanly over the top/bottom rail into open backdrop
-    const signZ =
-      Math.abs(capPos.z) > 0.35
-        ? Math.sign(capPos.z)
-        : Math.abs(az) > 0.2
-          ? Math.sign(az)
-          : -1;
-    const desiredBounceZ = signZ * (boardHalfD + Math.min(0.75, Math.max(0.45, vertMargin * 0.42)));
-    const desiredEndZ = signZ * Math.min(safeTop, Math.abs(desiredBounceZ) + 0.58);
-    const driftX = clamp(ax * 0.8 + (capPos.x >= 0 ? -0.35 : 0.35), -1.4, 1.4);
-
-    bounceZ = clamp(desiredBounceZ, -visibleTop, visibleTop);
-    endZ = clamp(desiredEndZ, -visibleTop, visibleTop);
-    bounceX = clamp(capPos.x + driftX * 0.65, -visibleRight, visibleRight);
-    endX = clamp(capPos.x + driftX * 1.05, -visibleRight, visibleRight);
-  }
-
-  const dx = endX - capPos.x;
-  const dz = endZ - capPos.z;
-  const dLen = Math.hypot(dx, dz) || 1;
-  const spinDir = dx >= 0 ? -1 : 1;
-
-  return {
-    dirX: dx / dLen,
-    dirZ: dz / dLen,
-    bounceX,
-    bounceZ,
-    endX,
-    endZ,
-    peakHeight: 0.72 + clamp(dLen * 0.08, 0, 0.32),
-    totalSpinRad: spinDir * (Math.PI * 2.15),
-    clearsHorizontally,
-  };
-}
-
-/**
- * Evaluates captured piece recoil -> airborne tumble over rail -> table bounce/roll -> exit.
- */
-export function evaluateCapturedEjection(
+export function evaluateDefenderRecoilFade(
   start: Vec3Like,
-  plan: EjectionPlan,
+  impactDir: { x: number; z: number },
   basePieceY: number,
-  boardThickness: number,
   tRaw: number,
-): EjectionSample {
+): DefenderRecoilSample {
   const t = clamp(tRaw, 0, 1);
-  const tableY = -boardThickness + basePieceY * 0.55;
+  const len = Math.hypot(impactDir.x, impactDir.z) || 1;
+  const dx = impactDir.x / len;
+  const dz = impactDir.z / len;
+  const e = easeOutQuad(t);
+  const pulse = Math.sin(t * Math.PI);
+  const maxTilt = (4.5 * Math.PI) / 180;
 
-  // Stage 1: sharp collision recoil & compression (separates cleanly from attacker)
-  if (t < 0.14) {
-    const p = t / 0.14;
-    const e = easeOutQuad(p);
-    return {
-      x: start.x + plan.dirX * 0.24 * e,
-      y: basePieceY + 0.12 * e,
-      z: start.z + plan.dirZ * 0.24 * e,
-      rotX: plan.dirZ * 0.32 * e,
-      rotZ: -plan.dirX * 0.32 * e,
-      scale: 1 - 0.05 * Math.sin(p * Math.PI),
-      shadowOpacity: Math.max(0.22, 1 - 0.62 * e),
-    };
-  }
-
-  // Stage 2: knocked airborne over board edge with decelerating tumble
-  if (t < 0.72) {
-    const u = (t - 0.14) / 0.58;
-    const exz = easeOutQuad(u);
-    const sx = start.x + plan.dirX * 0.24;
-    const sz = start.z + plan.dirZ * 0.24;
-    const x = sx + (plan.bounceX - sx) * exz;
-    const z = sz + (plan.bounceZ - sz) * exz;
-
-    const p0 = basePieceY + 0.12;
-    const p1 = basePieceY + plan.peakHeight * 1.18;
-    const p2 = basePieceY + plan.peakHeight * 0.72;
-    const y = sampleCubicBezier(p0, p1, p2, tableY, u);
-
-    const spinEase = easeOutCubic(u);
-    const spin = plan.totalSpinRad * 0.78 * spinEase;
-    return {
-      x,
-      y,
-      z,
-      rotX: plan.dirZ * spin * 0.72,
-      rotZ: spin * (Math.abs(plan.dirX) >= Math.abs(plan.dirZ) ? 1 : 0.65),
-      scale: 1,
-      shadowOpacity: Math.max(0, (1 - u * 1.8) * 0.45),
-    };
-  }
-
-  // Stage 3: single crisp table-level bounce & short roll
-  if (t < 0.88) {
-    const u = (t - 0.72) / 0.16;
-    const er = easeOutQuad(u);
-    const x = plan.bounceX + (plan.endX - plan.bounceX) * er;
-    const z = plan.bounceZ + (plan.endZ - plan.bounceZ) * er;
-    const bounceY = Math.sin(u * Math.PI) * 0.14;
-    const spin = plan.totalSpinRad * (0.78 + 0.22 * er);
-    return {
-      x,
-      y: tableY + bounceY,
-      z,
-      rotX: plan.dirZ * spin * 0.72,
-      rotZ: spin * (Math.abs(plan.dirX) >= Math.abs(plan.dirZ) ? 1 : 0.65),
-      scale: 1,
-      shadowOpacity: 0,
-    };
-  }
-
-  // Stage 4: clean exit off-table
-  const u = (t - 0.88) / 0.12;
-  const e = easeInCubic(u);
-  const spin = plan.totalSpinRad;
   return {
-    x: plan.endX + plan.dirX * 0.08 * e,
-    y: tableY - 0.16 * e,
-    z: plan.endZ + plan.dirZ * 0.08 * e,
-    rotX: plan.dirZ * spin * 0.72,
-    rotZ: spin * (Math.abs(plan.dirX) >= Math.abs(plan.dirZ) ? 1 : 0.65),
-    scale: Math.max(0.01, 1 - 0.99 * e),
-    shadowOpacity: 0,
+    x: start.x + dx * 0.09 * e,
+    y: basePieceY + 0.05 * e,
+    z: start.z + dz * 0.09 * e,
+    rotX: dz * maxTilt * e,
+    rotZ: -dx * maxTilt * e,
+    scaleX: 1 + 0.028 * pulse,
+    scaleY: 1 - 0.055 * pulse,
+    scaleZ: 1 + 0.028 * pulse,
+    opacity: 1 - 0.24 * e,
+    shadowOpacity: Math.max(0, 1 - e),
   };
+}
+
+/**
+ * Curved screen-space Bezier transfer from the projected board square to the live
+ * attacker capture tray slot, clamped strictly inside the viewport.
+ */
+export function evaluateScreenCaptureTransfer(
+  startPos: { x: number; y: number },
+  endPos: { x: number; y: number },
+  startSizePx: number,
+  endSizePx: number,
+  viewport: { width: number; height: number },
+  tRaw: number,
+): ScreenTransferSample {
+  const t = clamp(tRaw, 0, 1);
+  const e = easeInOutCubic(t);
+  const dx = endPos.x - startPos.x;
+  const dy = endPos.y - startPos.y;
+  const dist = Math.hypot(dx, dy);
+
+  // Subtle upward/inward arch proportional to transfer distance
+  const arch = Math.min(72, Math.max(24, dist * 0.14));
+  const midX = (startPos.x + endPos.x) * 0.5;
+  const midY = (startPos.y + endPos.y) * 0.5;
+  const sideBias = dx >= 0 ? -1 : 1;
+
+  const ctrl1X = startPos.x + dx * 0.28 + sideBias * Math.min(28, arch * 0.35);
+  const ctrl1Y = startPos.y + dy * 0.18 - arch;
+  const ctrl2X = midX + dx * 0.2;
+  const ctrl2Y = midY - arch * 0.55;
+
+  const rawX = sampleCubicBezier(startPos.x, ctrl1X, ctrl2X, endPos.x, e);
+  const rawY = sampleCubicBezier(startPos.y, ctrl1Y, ctrl2Y, endPos.y, e);
+
+  const sizePx = startSizePx + (endSizePx - startSizePx) * easeOutCubic(t);
+  const half = sizePx * 0.5;
+  const pad = 6;
+  const minX = half + pad;
+  const maxX = Math.max(minX, viewport.width - half - pad);
+  const minY = half + pad;
+  const maxY = Math.max(minY, viewport.height - half - pad);
+
+  const x = t === 0 ? startPos.x : t === 1 ? endPos.x : clamp(rawX, minX, maxX);
+  const y = t === 0 ? startPos.y : t === 1 ? endPos.y : clamp(rawY, minY, maxY);
+
+  const tiltSign = dx >= 0 ? 1 : -1;
+  const rotationDeg = tiltSign * Math.sin(t * Math.PI) * 9.5;
+  const opacity = 0.78 + 0.22 * easeOutQuad(t);
+  const shadowBlurPx = 12 * (1 - e) + 2;
+
+  return { x, y, sizePx, rotationDeg, opacity, shadowBlurPx };
 }
 
 export function computeBanqiRevealProfile(distanceWorld: number): BanqiRevealProfile {
   const norm = clamp((distanceWorld - 1) / 8, 0, 1);
   return {
     durationMs: Math.round(480 + norm * 80),
-    peakHeight: 0.78 + norm * 0.12,
+    peakHeight: 0.44 + norm * 0.12,
     flipStart: 0.34,
     flipMid: 0.56,
     flipEnd: 0.78,

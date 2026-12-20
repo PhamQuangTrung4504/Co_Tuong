@@ -69,6 +69,18 @@ export interface PieceTooltipInfo {
   clientY: number;
 }
 
+export interface ActiveCaptureFlight {
+  id: number;
+  attackerColor: Color;
+  capturedColor: Color;
+  capturedType: PieceType;
+  wasHidden?: boolean;
+  startX: number;
+  startY: number;
+  startDiameterPx: number;
+  durationMs: number;
+}
+
 export type ConfirmActionType = 'resign' | 'restart' | 'menu' | null;
 
 interface GameStoreState {
@@ -92,6 +104,9 @@ interface GameStoreState {
 
   aiThinking: boolean;
   isAnimating: boolean;
+  activeCaptureFlight: ActiveCaptureFlight | null;
+  pendingCaptureTray: { attackerColor: Color; count: number } | null;
+  justArrivedTray: { attackerColor: Color; index: number } | null;
   hintLoading: boolean;
   hintMove: Move | null;
   selectedSquare: Square | null;
@@ -135,6 +150,7 @@ interface GameStoreState {
   handleMoveAttempt: (move: Move) => void;
   handlePieceHover: (info: { square: Square; clientX: number; clientY: number } | null) => void;
   handleLockedBoardClick: () => void;
+  completeCaptureFlight: (flightId: number) => void;
   dismissWarning: () => void;
   requestHint: () => void;
   undoLastTurn: () => void;
@@ -175,6 +191,17 @@ let revealBannerTimer: ReturnType<typeof setTimeout> | null = null;
 let warningTimer: ReturnType<typeof setTimeout> | null = null;
 let warningCounter = 0;
 let animSafetyTimer: ReturnType<typeof setTimeout> | null = null;
+let traySettleTimer: ReturnType<typeof setTimeout> | null = null;
+let captureFlightCounter = 0;
+let activeFlightDoneCallback: (() => void) | null = null;
+
+function clearActiveCaptureFlightState(): void {
+  activeFlightDoneCallback = null;
+  if (traySettleTimer) {
+    clearTimeout(traySettleTimer);
+    traySettleTimer = null;
+  }
+}
 
 function buildXiangqiIdGrid(board: ReadonlyArray<Piece | null>): (string | null)[] {
   return board.map((p, idx) => (p ? `xq-${p.color}-${p.type}-${idx}` : null));
@@ -446,6 +473,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   aiThinking: false,
   isAnimating: false,
+  activeCaptureFlight: null,
+  pendingCaptureTray: null,
+  justArrivedTray: null,
   hintLoading: false,
   hintMove: null,
   selectedSquare: null,
@@ -520,6 +550,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       clearTimeout(animSafetyTimer);
       animSafetyTimer = null;
     }
+    clearActiveCaptureFlightState();
     rendererRef?.cancelAnimations();
 
     getXiangqiEngine().cancel();
@@ -569,6 +600,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       engineTelemetry: null,
       aiThinking: false,
       isAnimating: false,
+      activeCaptureFlight: null,
+      pendingCaptureTray: null,
+      justArrivedTray: null,
       hintLoading: false,
       hintMove: null,
       selectedSquare: null,
@@ -624,6 +658,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       clearTimeout(animSafetyTimer);
       animSafetyTimer = null;
     }
+    clearActiveCaptureFlightState();
     rendererRef?.cancelAnimations();
 
     getXiangqiEngine().cancel();
@@ -673,6 +708,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         engineTelemetry: null,
         aiThinking: false,
         isAnimating: false,
+        activeCaptureFlight: null,
+        pendingCaptureTray: null,
+        justArrivedTray: null,
         hintLoading: false,
         hintMove: null,
         selectedSquare: null,
@@ -898,6 +936,28 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     }
   },
 
+  completeCaptureFlight(flightId) {
+    const cur = get().activeCaptureFlight;
+    if (!cur || cur.id !== flightId) return;
+    soundManager.playTrayArrive();
+    const attacker = cur.attackerColor;
+    const arrivedList = attacker === 'w' ? get().capturedByRed : get().capturedByBlack;
+    const arrivedIndex = Math.max(0, arrivedList.length - 1);
+    const doneCb = activeFlightDoneCallback;
+    activeFlightDoneCallback = null;
+    set({
+      activeCaptureFlight: null,
+      pendingCaptureTray: null,
+      justArrivedTray: { attackerColor: attacker, index: arrivedIndex },
+    });
+    if (traySettleTimer) clearTimeout(traySettleTimer);
+    traySettleTimer = setTimeout(() => {
+      traySettleTimer = null;
+      set({ justArrivedTray: null });
+    }, 240);
+    doneCb?.();
+  },
+
   dismissWarning() {
     if (warningTimer) clearTimeout(warningTimer);
     set({ warningAlert: null });
@@ -976,6 +1036,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       gameClock.switchTurn(xiangqiGame.turn);
       if (state.paused) gameClock.pause();
 
+      clearActiveCaptureFlightState();
       rendererRef?.cancelAnimations();
       rendererRef?.setHintMove(null);
       rendererRef?.setSelection(null, [], () => false);
@@ -985,6 +1046,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
       set({
         aiThinking: false,
+        activeCaptureFlight: null,
+        pendingCaptureTray: null,
+        justArrivedTray: null,
         hintMove: null,
         selectedSquare: null,
         legalMovesForSelected: [],
@@ -1024,6 +1088,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       gameClock.switchTurn(banqiGame.currentTurn);
       if (state.paused) gameClock.pause();
 
+      clearActiveCaptureFlightState();
+      rendererRef?.cancelAnimations();
       rendererRef?.setHintMove(null);
       rendererRef?.setSelection(null, [], () => false);
       rendererRef?.syncBoard(toBanqiRenderItems(banqiGame), false);
@@ -1032,6 +1098,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
       set({
         aiThinking: false,
+        activeCaptureFlight: null,
+        pendingCaptureTray: null,
+        justArrivedTray: null,
         hintMove: null,
         selectedSquare: null,
         legalMovesForSelected: [],
@@ -1213,6 +1282,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       clearTimeout(animSafetyTimer);
       animSafetyTimer = null;
     }
+    clearActiveCaptureFlightState();
     rendererRef?.cancelAnimations();
     getXiangqiEngine().cancel();
     getBanqiEngine().cancel();
@@ -1225,6 +1295,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       savedMatch: loadActiveMatch(),
       aiThinking: false,
       isAnimating: false,
+      activeCaptureFlight: null,
+      pendingCaptureTray: null,
+      justArrivedTray: null,
       paused: false,
       confirmModal: null,
       selectedSquare: null,
@@ -1323,6 +1396,7 @@ gameClock.setCallbacks({
       clearTimeout(animSafetyTimer);
       animSafetyTimer = null;
     }
+    clearActiveCaptureFlightState();
     rendererRef?.cancelAnimations();
     rendererRef?.setSelection(null, [], () => false);
     soundManager.playGameOver(nextStatus.winner === state.playerColor);
@@ -1330,6 +1404,9 @@ gameClock.setCallbacks({
       status: nextStatus,
       aiThinking: false,
       isAnimating: false,
+      activeCaptureFlight: null,
+      pendingCaptureTray: null,
+      justArrivedTray: null,
       selectedSquare: null,
       legalMovesForSelected: [],
       canUndo: false,
@@ -1367,14 +1444,33 @@ function beginAnimationLock(expectedGeneration: number, expectedDurationMs = 520
       animSafetyTimer = null;
     }
     if (expectedGeneration === matchGeneration) {
-      useGameStore.setState({ isAnimating: false });
+      activeFlightDoneCallback = null;
+      useGameStore.setState({
+        isAnimating: false,
+        activeCaptureFlight: null,
+        pendingCaptureTray: null,
+      });
       updateRendererLock();
     }
   };
 
-  // Generous duration-aware safety watchdog (never cuts off an 800ms capture ejection early)
-  animSafetyTimer = setTimeout(finish, Math.max(950, expectedDurationMs + 500));
+  // Generous duration-aware safety watchdog covering attacker flight + screen-space tray transfer
+  animSafetyTimer = setTimeout(finish, Math.max(1250, expectedDurationMs + 600));
   return finish;
+}
+
+function measureScreenDistToTray(attackerColor: Color, startX: number, startY: number): number {
+  if (typeof document === 'undefined') return 420;
+  const slot = document.querySelector<HTMLElement>(`[data-capture-slot="${attackerColor}"]`);
+  if (!slot) return 420;
+  const r = slot.getBoundingClientRect();
+  if (r.width === 0 || r.height === 0) return 420;
+  return Math.hypot(r.left + r.width * 0.5 - startX, r.top + r.height * 0.5 - startY);
+}
+
+function computeTransferDurationMs(screenDistPx: number): number {
+  const norm = Math.max(0, Math.min(1, (screenDistPx - 160) / 700));
+  return Math.round(360 + norm * 130);
 }
 
 function waitForAnimationIdle(expectedGeneration: number): Promise<void> {
@@ -1430,21 +1526,78 @@ function commitMoveAndProceed(move: Move, expectedGeneration: number): void {
             if (record.check) soundManager.playCheck();
             else soundManager.playMove();
           },
-          onBounce: () => soundManager.playCaptureRoll(),
         };
 
+    const hasAnimatedCapture = Boolean(
+      capturedId && record.captured && rendererRef && !state.settings.reducedMotion,
+    );
+    let pendingTrayPatch: { attackerColor: Color; count: number } | null = null;
+
     if (movingId && rendererRef) {
-      const finishAnim = beginAnimationLock(expectedGeneration, capturedId ? 840 : 520);
-      rendererRef.animateMove(
-        {
-          pieceId: movingId,
-          from: record.move.from,
-          to: record.move.to,
-          capturedId,
-          soundHooks,
-        },
-        finishAnim,
-      );
+      const finishAnim = beginAnimationLock(expectedGeneration, hasAnimatedCapture ? 980 : 520);
+      if (hasAnimatedCapture && record.captured) {
+        pendingTrayPatch = { attackerColor: record.piece.color, count: 1 };
+        let attackerDone = false;
+        let handoffFired = false;
+        let flightDone = false;
+        const capturedPiece = record.captured;
+        const attackerColor = record.piece.color;
+
+        const maybeFinish = () => {
+          if (attackerDone && flightDone) finishAnim();
+        };
+
+        rendererRef.animateMove(
+          {
+            pieceId: movingId,
+            from: record.move.from,
+            to: record.move.to,
+            capturedId,
+            soundHooks,
+            onCaptureHandoff: (info) => {
+              if (expectedGeneration !== matchGeneration) return;
+              handoffFired = true;
+              const screenDist = measureScreenDistToTray(attackerColor, info.startX, info.startY);
+              const flightId = ++captureFlightCounter;
+              activeFlightDoneCallback = () => {
+                flightDone = true;
+                maybeFinish();
+              };
+              useGameStore.setState({
+                activeCaptureFlight: {
+                  id: flightId,
+                  attackerColor,
+                  capturedColor: capturedPiece.color,
+                  capturedType: capturedPiece.type,
+                  startX: info.startX,
+                  startY: info.startY,
+                  startDiameterPx: info.startDiameterPx,
+                  durationMs: computeTransferDurationMs(screenDist),
+                },
+              });
+            },
+          },
+          () => {
+            attackerDone = true;
+            if (!handoffFired) {
+              flightDone = true;
+              useGameStore.setState({ pendingCaptureTray: null });
+            }
+            maybeFinish();
+          },
+        );
+      } else {
+        rendererRef.animateMove(
+          {
+            pieceId: movingId,
+            from: record.move.from,
+            to: record.move.to,
+            capturedId,
+            soundHooks,
+          },
+          finishAnim,
+        );
+      }
     }
 
     rendererRef?.setSelection(null, [], () => false);
@@ -1484,6 +1637,7 @@ function commitMoveAndProceed(move: Move, expectedGeneration: number): void {
       })),
       capturedByRed: caps.byRed,
       capturedByBlack: caps.byBlack,
+      pendingCaptureTray: pendingTrayPatch,
       canUndo: undoInfo.canUndo,
       undoBlockedReason: undoInfo.reason,
     });
@@ -1528,24 +1682,85 @@ function commitMoveAndProceed(move: Move, expectedGeneration: number): void {
             if (record.check) soundManager.playCheck();
             else if (!record.wasHiddenMove) soundManager.playMove();
           },
-          onBounce: () => soundManager.playCaptureRoll(),
         };
 
+    const hasBanqiCapture = Boolean(
+      record.captured && rendererRef && !state.settings.reducedMotion,
+    );
+    let pendingBanqiTrayPatch: { attackerColor: Color; count: number } | null = null;
+
     if (rendererRef) {
-      const finishAnim = beginAnimationLock(expectedGeneration, record.captured ? 840 : 560);
-      rendererRef.animateMove(
-        {
-          pieceId: record.movedPieceId,
-          from: record.move.from,
-          to: record.move.to,
-          capturedId: record.captured?.id ?? null,
-          flipReveal: record.revealedType
-            ? { color: record.color, revealedType: record.revealedType }
-            : null,
-          soundHooks,
-        },
-        finishAnim,
-      );
+      const finishAnim = beginAnimationLock(expectedGeneration, hasBanqiCapture ? 980 : 560);
+      if (hasBanqiCapture && record.captured) {
+        pendingBanqiTrayPatch = { attackerColor: record.color, count: 1 };
+        let attackerDone = false;
+        let handoffFired = false;
+        let flightDone = false;
+        const capInfo = record.captured;
+        const attackerColor = record.color;
+
+        const maybeFinish = () => {
+          if (attackerDone && flightDone) finishAnim();
+        };
+
+        rendererRef.animateMove(
+          {
+            pieceId: record.movedPieceId,
+            from: record.move.from,
+            to: record.move.to,
+            capturedId: capInfo.id,
+            flipReveal: record.revealedType
+              ? { color: record.color, revealedType: record.revealedType }
+              : null,
+            soundHooks,
+            onCaptureHandoff: (info) => {
+              if (expectedGeneration !== matchGeneration) return;
+              handoffFired = true;
+              const screenDist = measureScreenDistToTray(attackerColor, info.startX, info.startY);
+              const flightId = ++captureFlightCounter;
+              activeFlightDoneCallback = () => {
+                flightDone = true;
+                maybeFinish();
+              };
+              useGameStore.setState({
+                activeCaptureFlight: {
+                  id: flightId,
+                  attackerColor,
+                  capturedColor: oppositeColor(attackerColor),
+                  capturedType: capInfo.actualType,
+                  wasHidden: capInfo.wasHidden,
+                  startX: info.startX,
+                  startY: info.startY,
+                  startDiameterPx: info.startDiameterPx,
+                  durationMs: computeTransferDurationMs(screenDist),
+                },
+              });
+            },
+          },
+          () => {
+            attackerDone = true;
+            if (!handoffFired) {
+              flightDone = true;
+              useGameStore.setState({ pendingCaptureTray: null });
+            }
+            maybeFinish();
+          },
+        );
+      } else {
+        rendererRef.animateMove(
+          {
+            pieceId: record.movedPieceId,
+            from: record.move.from,
+            to: record.move.to,
+            capturedId: record.captured?.id ?? null,
+            flipReveal: record.revealedType
+              ? { color: record.color, revealedType: record.revealedType }
+              : null,
+            soundHooks,
+          },
+          finishAnim,
+        );
+      }
     }
 
     rendererRef?.setSelection(null, [], () => false);
@@ -1592,6 +1807,7 @@ function commitMoveAndProceed(move: Move, expectedGeneration: number): void {
       })),
       capturedByRed: caps.byRed,
       capturedByBlack: caps.byBlack,
+      pendingCaptureTray: pendingBanqiTrayPatch,
       canUndo: undoInfo.canUndo,
       undoBlockedReason: undoInfo.reason,
     });
@@ -1695,6 +1911,9 @@ if (typeof window !== 'undefined') {
           turn: Color;
           aiThinking: boolean;
           isAnimating: boolean;
+          activeCaptureFlight: boolean;
+          capturedByRedCount: number;
+          capturedByBlackCount: number;
           moveCount: number;
           engineTier: string;
           over: boolean;
@@ -1723,6 +1942,9 @@ if (typeof window !== 'undefined') {
         turn: s.turn,
         aiThinking: s.aiThinking,
         isAnimating: s.isAnimating,
+        activeCaptureFlight: s.activeCaptureFlight !== null,
+        capturedByRedCount: s.capturedByRed.length,
+        capturedByBlackCount: s.capturedByBlack.length,
         moveCount: s.moveHistory.length,
         engineTier: s.engineStatus.tier,
         over: s.status.over,
