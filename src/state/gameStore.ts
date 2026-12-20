@@ -1600,6 +1600,7 @@ if (typeof window !== 'undefined') {
     window as unknown as {
       __KYDAO_TEST__?: {
         getSquareClientPos: (file: number, rank: number) => { x: number; y: number } | null;
+        getRenderMetrics: () => ReturnType<BoardRenderer3D['getRenderMetrics']> | null;
         attemptMoveUcci: (ucci: string) => void;
         getPublicState: () => {
           screen: string;
@@ -1620,6 +1621,9 @@ if (typeof window !== 'undefined') {
   ).__KYDAO_TEST__ = {
     getSquareClientPos(file, rank) {
       return rendererRef ? rendererRef.getSquareClientPosition({ file, rank }) : null;
+    },
+    getRenderMetrics() {
+      return rendererRef ? rendererRef.getRenderMetrics() : null;
     },
     attemptMoveUcci(ucci) {
       useGameStore.getState().handleMoveAttempt(ucciToMove(ucci));

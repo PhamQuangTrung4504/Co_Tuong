@@ -3,9 +3,18 @@ import type { CameraAngleMode, GraphicsQuality } from '../persistence/settingsSt
 import type { Color, Move, PieceType, Square } from '../rules/types';
 import { AnimationController, easeInOutCubic, easeOutCubic } from './AnimationController';
 import {
+  BOARD_GRID_Y,
+  BOARD_SURFACE_D,
+  BOARD_SURFACE_W,
+  buildBoardGridGeometry,
+  computeGridCssThicknesses,
+  createBoardGridMaterial,
+} from './boardGrid';
+import {
   buildPieceMesh,
   createPieceVisualAssets,
   PIECE_HEIGHT,
+  PIECE_RADIUS,
   type PieceMeshHandle,
   type PieceVisualAssets,
 } from './pieceMesh';
@@ -41,11 +50,27 @@ export interface BoardInteractionCallbacks {
   onPieceHover?: (info: { square: Square; clientX: number; clientY: number } | null) => void;
 }
 
-const BOARD_SURFACE_W = 9.6;
-const BOARD_SURFACE_D = 10.6;
-const BOARD_THICKNESS = 0.44;
+export interface RenderMetricsSnapshot {
+  dpr: number;
+  pixelRatio: number;
+  clientWidth: number;
+  clientHeight: number;
+  bufferWidth: number;
+  bufferHeight: number;
+  orthoTop: number;
+  orthoRight: number;
+  pxPerWorldUnit: number;
+  pieceDiameterCssPx: number;
+  glyphCssPx: number;
+  gridMainCssPx: number;
+  gridPalaceCssPx: number;
+  gridTickCssPx: number;
+  tiltDeg: number;
+}
+
+const BOARD_THICKNESS = 0.42;
 const BASE_PIECE_Y = PIECE_HEIGHT / 2 + 0.004;
-const SHADOW_Y = 0.006;
+const SHADOW_Y = 0.0068;
 
 export class BoardRenderer3D {
   private readonly container: HTMLElement;
@@ -66,6 +91,7 @@ export class BoardRenderer3D {
   private readonly disposableMaterials: THREE.Material[] = [];
 
   private readonly dirLight: THREE.DirectionalLight;
+  private readonly boardGridMat: THREE.MeshBasicMaterial;
   private readonly anim = new AnimationController();
   private readonly raycaster = new THREE.Raycaster();
   private readonly boardPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -78,6 +104,8 @@ export class BoardRenderer3D {
   private readonly softwareGpu: boolean;
   private interactionLocked = false;
   private callbacks: BoardInteractionCallbacks = {};
+  private currentTiltDeg = 6.5;
+  private lastGridPxPerWorld = 0;
 
   private selectedSquare: Square | null = null;
   private legalTargets: Move[] = [];
@@ -92,8 +120,10 @@ export class BoardRenderer3D {
   private hintGroup = new THREE.Group();
   private lastMoveGroup = new THREE.Group();
   private boardPlaneMesh!: THREE.Mesh;
+  private boardGridMesh!: THREE.Mesh;
 
   private resizeObserver: ResizeObserver;
+  private dprMediaQuery: MediaQueryList | null = null;
   private rafId: number | null = null;
   private lastFrameTime = 0;
   private needsRender = true;
@@ -116,16 +146,16 @@ export class BoardRenderer3D {
       alpha: true,
       powerPreference: 'high-performance',
     });
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.shadowMap.autoUpdate = false;
+    // Single contact-shadow system eliminates blurry PCFSoftShadowMap halos on pieces
+    this.renderer.shadowMap.enabled = false;
     this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.setSize(width, height, false);
     this.softwareGpu = this.isSoftwareRenderer();
     if (this.softwareGpu) {
       this.quality = 'low';
     }
+    this.syncPixelRatio();
+    this.renderer.setSize(width, height, false);
 
     container.appendChild(this.renderer.domElement);
     this.renderer.domElement.style.display = 'block';
@@ -133,40 +163,27 @@ export class BoardRenderer3D {
     this.renderer.domElement.style.height = '100%';
     this.renderer.domElement.style.touchAction = 'none';
 
-    // Crisp studio product lighting calibrated for NoToneMapping (clear rim & face separation, no haze)
-    const hemi = new THREE.HemisphereLight(0xffffff, 0xb8a894, 1.18);
+    // Balanced studio lighting calibrated for NoToneMapping (lit wood body + unlit crisp piece faces)
+    const hemi = new THREE.HemisphereLight(0xffffff, 0xc2b29a, 1.25);
     this.scene.add(hemi);
 
-    this.dirLight = new THREE.DirectionalLight(0xfffaf0, 1.32);
-    this.dirLight.position.set(3.8, 15.0, 4.4);
-    this.dirLight.castShadow = true;
-    this.dirLight.shadow.mapSize.set(2048, 2048);
-    this.dirLight.shadow.camera.near = 2;
-    this.dirLight.shadow.camera.far = 34;
-    const d = 8.4;
-    this.dirLight.shadow.camera.left = -d;
-    this.dirLight.shadow.camera.right = d;
-    this.dirLight.shadow.camera.top = d;
-    this.dirLight.shadow.camera.bottom = -d;
-    this.dirLight.shadow.bias = -0.0005;
-    this.dirLight.shadow.normalBias = 0.008;
-    this.dirLight.shadow.radius = 1.1;
+    this.dirLight = new THREE.DirectionalLight(0xfffaf0, 1.15);
+    this.dirLight.position.set(4.0, 14.0, 5.0);
     this.scene.add(this.dirLight);
-    this.applyQualitySettings();
 
-    const fillLight = new THREE.DirectionalLight(0xeef5f2, 0.42);
-    fillLight.position.set(-5.5, 8.0, -4.5);
+    const fillLight = new THREE.DirectionalLight(0xf0f6f3, 0.42);
+    fillLight.position.set(-5.0, 8.0, -4.5);
     this.scene.add(fillLight);
 
     const maxAniso = Math.min(16, this.renderer.capabilities.getMaxAnisotropy());
     this.boardSurfaceTex = createBoardSurfaceTexture(maxAniso);
     this.boardShadowTex = createBoardShadowTexture();
     this.walnutFrameTex = createWoodGrainTexture('#613e25', '#472c19', 512, maxAniso);
+    this.boardGridMat = createBoardGridMaterial();
     this.pieceAssets = createPieceVisualAssets(maxAniso);
 
-    this.updateCameraTransform();
-
     this.buildBoardPlinth();
+    this.updateCameraTransform();
 
     this.scene.add(this.boardGroup);
     this.scene.add(this.shadowsGroup);
@@ -178,6 +195,7 @@ export class BoardRenderer3D {
     this.scene.add(this.effectsGroup);
 
     this.bindEvents();
+    this.bindDprWatcher();
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
     this.resizeObserver.observe(container);
 
@@ -188,7 +206,7 @@ export class BoardRenderer3D {
 
   private buildBoardPlinth(): void {
     // Layer 1: Clean restrained drop shadow below the board assembly
-    const dropShadowGeo = new THREE.PlaneGeometry(BOARD_SURFACE_W + 1.5, BOARD_SURFACE_D + 1.5);
+    const dropShadowGeo = new THREE.PlaneGeometry(BOARD_SURFACE_W + 1.3, BOARD_SURFACE_D + 1.3);
     const dropShadowMat = new THREE.MeshBasicMaterial({
       map: this.boardShadowTex,
       transparent: true,
@@ -203,9 +221,9 @@ export class BoardRenderer3D {
 
     // Layer 2: Stepped dark walnut lower base
     const baseLipGeo = new THREE.BoxGeometry(
-      BOARD_SURFACE_W + 0.72,
-      0.14,
-      BOARD_SURFACE_D + 0.72,
+      BOARD_SURFACE_W + 0.64,
+      0.13,
+      BOARD_SURFACE_D + 0.64,
     );
     const baseLipMat = new THREE.MeshStandardMaterial({
       color: 0x3b2516,
@@ -213,18 +231,17 @@ export class BoardRenderer3D {
       metalness: 0.0,
     });
     const baseLipMesh = new THREE.Mesh(baseLipGeo, baseLipMat);
-    baseLipMesh.position.y = -BOARD_THICKNESS + 0.07;
-    baseLipMesh.receiveShadow = true;
+    baseLipMesh.position.y = -BOARD_THICKNESS + 0.065;
     this.boardGroup.add(baseLipMesh);
     this.disposableGeometries.push(baseLipGeo);
     this.disposableMaterials.push(baseLipMat);
 
-    // Layer 3: Matte walnut body + 4 sleek raised perimeter frame rails (no shadow casting on rails)
-    const upperFrameH = BOARD_THICKNESS - 0.14;
+    // Layer 3: Matte walnut body + 4 sleek raised perimeter frame rails
+    const upperFrameH = BOARD_THICKNESS - 0.13;
     const frameGeo = new THREE.BoxGeometry(
-      BOARD_SURFACE_W + 0.52,
+      BOARD_SURFACE_W + 0.48,
       upperFrameH,
-      BOARD_SURFACE_D + 0.52,
+      BOARD_SURFACE_D + 0.48,
     );
     const frameMat = new THREE.MeshStandardMaterial({
       map: this.walnutFrameTex,
@@ -233,12 +250,10 @@ export class BoardRenderer3D {
     });
     const frameMesh = new THREE.Mesh(frameGeo, frameMat);
     frameMesh.position.y = -upperFrameH / 2 - 0.002;
-    frameMesh.receiveShadow = true;
-    frameMesh.castShadow = true;
     this.boardGroup.add(frameMesh);
 
-    const railWidth = 0.26;
-    const railHeight = 0.056;
+    const railWidth = 0.24;
+    const railHeight = 0.052;
     const nsRailGeo = new THREE.BoxGeometry(BOARD_SURFACE_W + railWidth * 2, railHeight, railWidth);
     const ewRailGeo = new THREE.BoxGeometry(railWidth, railHeight, BOARD_SURFACE_D);
     const railOffsetW = BOARD_SURFACE_W / 2 + railWidth / 2;
@@ -251,38 +266,58 @@ export class BoardRenderer3D {
     ] as const) {
       const rail = new THREE.Mesh(geo, frameMat);
       rail.position.set(rx, 0.002, rz);
-      rail.castShadow = false;
-      rail.receiveShadow = true;
       this.boardGroup.add(rail);
     }
 
     this.disposableGeometries.push(frameGeo, nsRailGeo, ewRailGeo);
     this.disposableMaterials.push(frameMat);
 
-    // Layer 4 & 5: Unobstructed matte light-oak playing surface with crisp single-pass grid texture
+    // Layer 4: Unobstructed matte light-oak wood playing surface (no raster grid)
     const surfaceGeo = new THREE.PlaneGeometry(BOARD_SURFACE_W, BOARD_SURFACE_D);
     const surfaceMat = new THREE.MeshStandardMaterial({
       map: this.boardSurfaceTex,
-      roughness: 0.86,
+      roughness: 0.88,
       metalness: 0.0,
     });
     this.boardPlaneMesh = new THREE.Mesh(surfaceGeo, surfaceMat);
     this.boardPlaneMesh.rotation.x = -Math.PI / 2;
     this.boardPlaneMesh.position.y = 0.004;
-    this.boardPlaneMesh.receiveShadow = true;
     this.boardGroup.add(this.boardPlaneMesh);
     this.disposableGeometries.push(surfaceGeo);
     this.disposableMaterials.push(surfaceMat);
+
+    // Layer 5: Resolution-independent vector strip grid (1 draw call, MeshBasicMaterial)
+    const gridGeo = buildBoardGridGeometry(64);
+    this.lastGridPxPerWorld = 64;
+    this.boardGridMesh = new THREE.Mesh(gridGeo, this.boardGridMat);
+    this.boardGridMesh.position.y = BOARD_GRID_Y;
+    this.boardGridMesh.renderOrder = 1;
+    this.boardGroup.add(this.boardGridMesh);
+  }
+
+  private syncVectorGrid(): void {
+    const height = Math.max(1, this.container.clientHeight);
+    const orthoHeight = Math.max(1e-3, this.camera.top - this.camera.bottom);
+    const pxPerWorld = height / orthoHeight;
+    if (
+      this.boardGridMesh &&
+      Math.abs(pxPerWorld - this.lastGridPxPerWorld) / Math.max(1, this.lastGridPxPerWorld) > 0.015
+    ) {
+      const nextGeo = buildBoardGridGeometry(pxPerWorld);
+      this.boardGridMesh.geometry.dispose();
+      this.boardGridMesh.geometry = nextGeo;
+      this.lastGridPxPerWorld = pxPerWorld;
+    }
   }
 
   private syncPieceShadow(handle: PieceMeshHandle, x: number, z: number, liftHeight = 0): void {
-    // Match studio key light at (+3.8, +15.0, +4.4) -> tight contact shadow hugs piece foot cleanly
+    // Tight low-opacity grounding rim sits snugly beneath piece base
     handle.contactShadow.position.set(
-      x - 0.018 - liftHeight * 0.07,
+      x - 0.014 - liftHeight * 0.06,
       SHADOW_Y,
-      z - 0.02 - liftHeight * 0.07,
+      z - 0.018 - liftHeight * 0.06,
     );
-    const s = 1 + liftHeight * 0.22;
+    const s = 1 + liftHeight * 0.18;
     handle.contactShadow.scale.set(s, s, 1);
   }
 
@@ -319,6 +354,7 @@ export class BoardRenderer3D {
     } else if ((vw <= 1080 && vw < vh) || vw <= 1190) {
       tiltDeg = 4.0;
     }
+    this.currentTiltDeg = tiltDeg;
 
     const tiltRad = THREE.MathUtils.degToRad(tiltDeg);
     const viewDir = new THREE.Vector3(0, Math.cos(tiltRad), Math.sin(tiltRad)).normalize();
@@ -329,8 +365,8 @@ export class BoardRenderer3D {
     const right = new THREE.Vector3().crossVectors(forward, worldUp).normalize();
     const camUp = new THREE.Vector3().crossVectors(right, forward).normalize();
 
-    const halfBoardW = BOARD_SURFACE_W / 2 + 0.32;
-    const halfBoardD = BOARD_SURFACE_D / 2 + 0.32;
+    const halfBoardW = BOARD_SURFACE_W / 2 + 0.28;
+    const halfBoardD = BOARD_SURFACE_D / 2 + 0.28;
     let maxHalfX = 0;
     let maxHalfY = 0;
 
@@ -344,7 +380,7 @@ export class BoardRenderer3D {
       }
     }
 
-    const fillRatio = vw <= 640 || vh <= 520 ? 0.975 : 0.965;
+    const fillRatio = vw <= 640 || vh <= 520 ? 0.98 : 0.97;
     const halfH = Math.max(maxHalfY / fillRatio, (maxHalfX / fillRatio) / aspect);
     const halfW = halfH * aspect;
 
@@ -357,6 +393,7 @@ export class BoardRenderer3D {
     this.camera.position.copy(target).addScaledVector(viewDir, 24);
     this.camera.lookAt(target);
     this.camera.updateMatrixWorld();
+    this.syncVectorGrid();
     this.needsRender = true;
   }
 
@@ -374,7 +411,6 @@ export class BoardRenderer3D {
       }
     }
     this.rebuildSelectionAndMarkers();
-    this.renderer.shadowMap.needsUpdate = true;
     this.needsRender = true;
   }
 
@@ -404,19 +440,37 @@ export class BoardRenderer3D {
     }
   }
 
-  private applyQualitySettings(): void {
+  private syncPixelRatio(): void {
     const effective = this.softwareGpu ? 'low' : this.quality;
-    // Keep glyphs and grid crisp on Retina displays even when using reduced shadow resolution
     const maxDpr = effective === 'high' ? 2 : 1.5;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
-
-    const shadowRes = effective === 'high' ? 2048 : 1024;
-    if (this.dirLight && this.dirLight.shadow.mapSize.x !== shadowRes) {
-      this.dirLight.shadow.mapSize.set(shadowRes, shadowRes);
-      this.dirLight.shadow.map?.dispose();
-      this.dirLight.shadow.map = null;
+    const targetPr = Math.min(window.devicePixelRatio || 1, maxDpr);
+    if (Math.abs(this.renderer.getPixelRatio() - targetPr) > 0.001) {
+      this.renderer.setPixelRatio(targetPr);
     }
-    this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  private applyQualitySettings(): void {
+    this.syncPixelRatio();
+    this.handleResize();
+  }
+
+  private onDprChange = (): void => {
+    if (this.destroyed) return;
+    this.bindDprWatcher();
+    this.syncPixelRatio();
+    this.handleResize();
+  };
+
+  private bindDprWatcher(): void {
+    if (this.dprMediaQuery) {
+      this.dprMediaQuery.removeEventListener('change', this.onDprChange);
+      this.dprMediaQuery = null;
+    }
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const dpr = window.devicePixelRatio || 1;
+    const mq = window.matchMedia(`(resolution: ${dpr}dppx)`);
+    mq.addEventListener('change', this.onDprChange, { once: true });
+    this.dprMediaQuery = mq;
   }
 
   setReducedMotion(reduced: boolean): void {
@@ -470,7 +524,6 @@ export class BoardRenderer3D {
       }
     });
 
-    this.renderer.shadowMap.needsUpdate = true;
     this.needsRender = true;
   }
 
@@ -550,7 +603,6 @@ export class BoardRenderer3D {
           this.anim,
           `ripple-${payload.pieceId}`,
         );
-        this.renderer.shadowMap.needsUpdate = true;
         this.needsRender = true;
         onComplete?.();
       },
@@ -573,7 +625,6 @@ export class BoardRenderer3D {
       }
     }
     this.rebuildSelectionAndMarkers();
-    this.renderer.shadowMap.needsUpdate = true;
     this.needsRender = true;
   }
 
@@ -924,6 +975,7 @@ export class BoardRenderer3D {
     if (this.destroyed) return;
     const width = Math.max(1, this.container.clientWidth);
     const height = Math.max(1, this.container.clientHeight);
+    this.syncPixelRatio();
     this.updateCameraTransform();
     this.renderer.setSize(width, height, false);
     this.renderer.render(this.scene, this.camera);
@@ -939,9 +991,6 @@ export class BoardRenderer3D {
       const animActive = this.anim.update(dt);
 
       if (animActive || this.needsRender) {
-        if (animActive || this.isDraggingActive) {
-          this.renderer.shadowMap.needsUpdate = true;
-        }
         this.renderer.render(this.scene, this.camera);
         this.needsRender = false;
       }
@@ -965,6 +1014,35 @@ export class BoardRenderer3D {
     };
   }
 
+  getRenderMetrics(): RenderMetricsSnapshot {
+    const buf = new THREE.Vector2();
+    this.renderer.getDrawingBufferSize(buf);
+    const clientWidth = Math.max(1, this.container.clientWidth);
+    const clientHeight = Math.max(1, this.container.clientHeight);
+    const orthoHeight = Math.max(1e-3, this.camera.top - this.camera.bottom);
+    const pxPerWorldUnit = clientHeight / orthoHeight;
+    const pieceDiameterCssPx = PIECE_RADIUS * 2 * pxPerWorldUnit;
+    const glyphCssPx = pieceDiameterCssPx * 0.914 * (528 / 768);
+    const t = computeGridCssThicknesses(pxPerWorldUnit);
+    return {
+      dpr: window.devicePixelRatio || 1,
+      pixelRatio: this.renderer.getPixelRatio(),
+      clientWidth,
+      clientHeight,
+      bufferWidth: Math.round(buf.x),
+      bufferHeight: Math.round(buf.y),
+      orthoTop: Number(this.camera.top.toFixed(3)),
+      orthoRight: Number(this.camera.right.toFixed(3)),
+      pxPerWorldUnit: Number(pxPerWorldUnit.toFixed(2)),
+      pieceDiameterCssPx: Number(pieceDiameterCssPx.toFixed(2)),
+      glyphCssPx: Number(glyphCssPx.toFixed(2)),
+      gridMainCssPx: t.mainCssPx,
+      gridPalaceCssPx: t.palaceCssPx,
+      gridTickCssPx: t.tickCssPx,
+      tiltDeg: this.currentTiltDeg,
+    };
+  }
+
   destroy(): void {
     this.destroyed = true;
     if (this.rafId !== null) {
@@ -972,6 +1050,10 @@ export class BoardRenderer3D {
       this.rafId = null;
     }
     this.resizeObserver.disconnect();
+    if (this.dprMediaQuery) {
+      this.dprMediaQuery.removeEventListener('change', this.onDprChange);
+      this.dprMediaQuery = null;
+    }
     this.renderer.domElement.removeEventListener('pointerdown', this.onPointerDown);
     window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('pointerup', this.onPointerUp);
@@ -987,6 +1069,8 @@ export class BoardRenderer3D {
     this.boardSurfaceTex.dispose();
     this.boardShadowTex.dispose();
     this.walnutFrameTex.dispose();
+    this.boardGridMesh?.geometry.dispose();
+    this.boardGridMat.dispose();
     for (const g of this.disposableGeometries) g.dispose();
     for (const m of this.disposableMaterials) m.dispose();
 
