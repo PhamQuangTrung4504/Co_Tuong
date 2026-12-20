@@ -60,8 +60,16 @@ export class SoundManager {
     this.playWoodTap(520, 320, 0.055, 0.14);
   }
 
+  playPickup(): void {
+    this.playWoodTap(420, 280, 0.036, 0.085);
+  }
+
   playMove(): void {
     this.playWoodTap(260, 115, 0.085, 0.28);
+  }
+
+  playCaptureRoll(): void {
+    this.playWoodTap(165, 95, 0.068, 0.085);
   }
 
   playCapture(): void {

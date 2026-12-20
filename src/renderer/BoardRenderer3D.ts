@@ -3,6 +3,14 @@ import type { CameraAngleMode, GraphicsQuality } from '../persistence/settingsSt
 import type { Color, Move, PieceType, Square } from '../rules/types';
 import { AnimationController, easeInOutCubic, easeOutCubic } from './AnimationController';
 import {
+  computeBanqiRevealProfile,
+  computeCaptureProfile,
+  computeEjectionVector,
+  computeNormalMoveProfile,
+  evaluateCapturedEjection,
+  evaluateNormalMove,
+} from './animationProfiles';
+import {
   BOARD_GRID_Y,
   BOARD_SURFACE_D,
   BOARD_SURFACE_W,
@@ -32,6 +40,14 @@ export interface RenderPieceItem {
   square: Square;
 }
 
+export interface MoveAnimationSoundHooks {
+  onPickup?: () => void;
+  onImpact?: () => void;
+  onLanding?: () => void;
+  onFlip?: () => void;
+  onBounce?: () => void;
+}
+
 export interface MoveAnimationPayload {
   pieceId: string;
   from: Square;
@@ -41,6 +57,7 @@ export interface MoveAnimationPayload {
     color: Color;
     revealedType: PieceType;
   } | null;
+  soundHooks?: MoveAnimationSoundHooks;
 }
 
 export interface BoardInteractionCallbacks {
@@ -310,15 +327,45 @@ export class BoardRenderer3D {
     }
   }
 
-  private syncPieceShadow(handle: PieceMeshHandle, x: number, z: number, liftHeight = 0): void {
-    // Tight low-opacity grounding rim sits snugly beneath piece base
+  private syncPieceShadow(
+    handle: PieceMeshHandle,
+    x: number,
+    z: number,
+    liftHeight = 0,
+    opacityMul = 1,
+    scaleOverride?: number,
+    dirX = 0,
+    dirZ = 0,
+  ): void {
+    // Grounded contact shadow tracks airborne height and travel vector cleanly
     handle.contactShadow.position.set(
-      x - 0.014 - liftHeight * 0.06,
+      x - 0.014 - liftHeight * 0.05 - dirX * liftHeight * 0.04,
       SHADOW_Y,
-      z - 0.018 - liftHeight * 0.06,
+      z - 0.018 - liftHeight * 0.05 - dirZ * liftHeight * 0.04,
     );
-    const s = 1 + liftHeight * 0.18;
+    const s = scaleOverride ?? 1 + liftHeight * 0.28;
     handle.contactShadow.scale.set(s, s, 1);
+    const baseOp = Math.max(0.32, 1 - liftHeight * 0.72);
+    handle.contactShadowMat.opacity = Math.max(0, Math.min(1, baseOp * opacityMul));
+  }
+
+  private resetPieceVisual(handle: PieceMeshHandle, sq: Square): void {
+    const pos = this.squareToWorld(sq);
+    handle.group.position.copy(pos);
+    handle.group.rotation.set(0, 0, handle.revealed ? 0 : Math.PI);
+    handle.group.scale.set(1, 1, 1);
+    this.syncPieceShadow(handle, pos.x, pos.z, 0, 1, 1);
+  }
+
+  cancelAnimations(): void {
+    this.anim.clearAll();
+    for (const [id, handle] of this.pieceMap.entries()) {
+      const sq = this.pieceSquareMap.get(id);
+      if (sq) {
+        this.resetPieceVisual(handle, sq);
+      }
+    }
+    this.needsRender = true;
   }
 
   private squareToWorld(sq: Square): THREE.Vector3 {
@@ -489,6 +536,7 @@ export class BoardRenderer3D {
     for (const handle of this.pieceMap.values()) {
       this.piecesGroup.remove(handle.group);
       this.shadowsGroup.remove(handle.contactShadow);
+      handle.contactShadowMat.dispose();
     }
     this.pieceMap.clear();
     this.pieceSquareMap.clear();
@@ -527,18 +575,71 @@ export class BoardRenderer3D {
     this.needsRender = true;
   }
 
-  animateMove(payload: MoveAnimationPayload, onComplete?: () => void): void {
+  animateMove(payload: MoveAnimationPayload, onComplete?: () => void): number {
     const moving = this.pieceMap.get(payload.pieceId);
     if (!moving) {
       onComplete?.();
-      return;
+      return 0;
     }
 
+    this.anim.cancelByPrefix(`anim-${payload.pieceId}`);
     const startVec = moving.group.position.clone();
     const targetVec = this.squareToWorld(payload.to);
+    const dx = targetVec.x - startVec.x;
+    const dz = targetVec.z - startVec.z;
+    const dist = Math.hypot(dx, dz) || 1;
+    const dirX = dx / dist;
+    const dirZ = dz / dist;
     this.pieceSquareMap.set(payload.pieceId, { ...payload.to });
 
-    if (payload.flipReveal && !moving.revealed) {
+    const isFlip = Boolean(payload.flipReveal && !moving.revealed);
+    const hooks = payload.soundHooks;
+    const groupId = `anim-${payload.pieceId}`;
+
+    // Reduced-motion fast path: snap immediately and fire audio/completion once
+    if (this.anim.isReducedMotion()) {
+      if (isFlip && payload.flipReveal) {
+        const matKey = `${payload.flipReveal.color}-${payload.flipReveal.revealedType}`;
+        const faceMat = this.pieceAssets.faceMaterials[matKey];
+        if (faceMat) moving.topCap.material = faceMat;
+        moving.revealed = true;
+        moving.displayType = payload.flipReveal.revealedType;
+      }
+      if (payload.capturedId) {
+        const cap = this.pieceMap.get(payload.capturedId);
+        if (cap) {
+          this.pieceMap.delete(payload.capturedId);
+          this.pieceSquareMap.delete(payload.capturedId);
+          this.piecesGroup.remove(cap.group);
+          this.shadowsGroup.remove(cap.contactShadow);
+          cap.contactShadowMat.dispose();
+        }
+      }
+      this.resetPieceVisual(moving, payload.to);
+      if (isFlip) hooks?.onFlip?.();
+      else if (payload.capturedId) hooks?.onImpact?.();
+      else hooks?.onLanding?.();
+      this.needsRender = true;
+      onComplete?.();
+      return 0;
+    }
+
+    const capHandle = payload.capturedId ? this.pieceMap.get(payload.capturedId) ?? null : null;
+    if (capHandle && payload.capturedId) {
+      // Remove from logical/raycast maps immediately; keep mesh visible only inside effectsGroup
+      this.pieceMap.delete(payload.capturedId);
+      this.pieceSquareMap.delete(payload.capturedId);
+      this.piecesGroup.remove(capHandle.group);
+      this.effectsGroup.add(capHandle.group);
+    }
+
+    const chipCount = this.softwareGpu || this.quality === 'low' ? 3 : 6;
+    const startRotZ = moving.group.rotation.z;
+    let flipSwapped = false;
+
+    const swapBanqiFace = () => {
+      if (flipSwapped || !payload.flipReveal) return;
+      flipSwapped = true;
       const matKey = `${payload.flipReveal.color}-${payload.flipReveal.revealedType}`;
       const faceMat = this.pieceAssets.faceMaterials[matKey];
       if (faceMat) {
@@ -546,69 +647,238 @@ export class BoardRenderer3D {
       }
       moving.revealed = true;
       moving.displayType = payload.flipReveal.revealedType;
-    }
+      hooks?.onFlip?.();
+    };
 
-    if (payload.capturedId) {
-      const capHandle = this.pieceMap.get(payload.capturedId);
-      if (capHandle) {
-        this.pieceMap.delete(payload.capturedId);
-        this.pieceSquareMap.delete(payload.capturedId);
-        this.shadowsGroup.remove(capHandle.contactShadow);
-        this.anim.add(
-          `cap-${payload.capturedId}`,
-          220,
-          (p) => {
-            const e = easeOutCubic(p);
-            const s = Math.max(0.01, 1 - 0.85 * e);
-            capHandle.group.scale.setScalar(s);
-            capHandle.group.position.y = BASE_PIECE_Y + 0.18 * e;
-          },
-          () => {
-            this.piecesGroup.remove(capHandle.group);
-          },
-        );
-      }
-    }
+    const cleanupCaptured = (h: PieceMeshHandle) => {
+      this.effectsGroup.remove(h.group);
+      this.shadowsGroup.remove(h.contactShadow);
+      h.contactShadowMat.dispose();
+    };
 
-    const isFlip = Boolean(payload.flipReveal);
-    const startRotZ = moving.group.rotation.z;
-    const targetRotZ = 0;
-    const duration = isFlip ? 340 : 250;
-    const peakLift = isFlip ? 0.7 : 0.42;
+    // Case 1: Capture (optionally combined with Banqi reveal)
+    if (capHandle) {
+      const capStart = capHandle.group.position.clone();
+      const capProfile = computeCaptureProfile(dist);
+      const boardHalfW = BOARD_SURFACE_W * 0.5 + 0.24;
+      const boardHalfD = BOARD_SURFACE_D * 0.5 + 0.24;
+      const ejection = computeEjectionVector(
+        { x: capStart.x, z: capStart.z },
+        { x: dirX, z: dirZ },
+        boardHalfW,
+        boardHalfD,
+        this.camera.right,
+        this.camera.top,
+      );
+      const moveProfile = computeNormalMoveProfile(dist);
+      moveProfile.durationMs = capProfile.attackerDurationMs;
 
-    this.anim.add(
-      `move-${payload.pieceId}`,
-      duration,
-      (p) => {
-        const e = easeInOutCubic(p);
-        const x = THREE.MathUtils.lerp(startVec.x, targetVec.x, e);
-        const z = THREE.MathUtils.lerp(startVec.z, targetVec.z, e);
-        const lift = Math.sin(p * Math.PI) * peakLift;
-        moving.group.position.set(x, BASE_PIECE_Y + lift, z);
-        this.syncPieceShadow(moving, x, z, lift);
-
-        if (isFlip) {
-          moving.group.rotation.z = THREE.MathUtils.lerp(startRotZ, targetRotZ, e);
-        }
-      },
-      () => {
-        moving.group.position.copy(targetVec);
-        moving.group.rotation.z = 0;
-        this.syncPieceShadow(moving, targetVec.x, targetVec.z, 0);
-        AnimationController.createRingRipple(
+      hooks?.onPickup?.();
+      this.anim.scheduleEvent(`${groupId}:impact-fx`, capProfile.impactTimeMs, () => {
+        hooks?.onImpact?.();
+        AnimationController.createContactRing(
           this.effectsGroup,
           targetVec.x,
           targetVec.z,
-          payload.capturedId ? 0xb82920 : 0x1b7a68,
+          true,
           this.anim,
-          `ripple-${payload.pieceId}`,
+          `${groupId}:cap-ring`,
         );
+        AnimationController.createWoodImpactBurst(
+          this.effectsGroup,
+          targetVec.x,
+          targetVec.z,
+          ejection.dirX,
+          ejection.dirZ,
+          chipCount,
+          this.anim,
+          `${groupId}:chips`,
+        );
+      });
+      this.anim.scheduleEvent(`${groupId}:bounce-sfx`, capProfile.bounceTimeMs, () => {
+        hooks?.onBounce?.();
+      });
+
+      this.anim.runParallel(
+        groupId,
+        [
+          {
+            id: 'attacker',
+            durationMs: capProfile.attackerDurationMs,
+            onUpdate: (p) => {
+              const s = evaluateNormalMove(startVec, targetVec, moveProfile, p);
+              moving.group.position.set(s.x, BASE_PIECE_Y + s.yOffset, s.z);
+              moving.group.scale.set(s.scaleX, s.scaleY, s.scaleZ);
+              if (isFlip) {
+                const flipT = Math.min(1, Math.max(0, (p - 0.3) / 0.42));
+                moving.group.rotation.set(s.rotX * 0.4, 0, startRotZ * (1 - easeInOutCubic(flipT)));
+                if (p >= 0.5) swapBanqiFace();
+              } else {
+                moving.group.rotation.set(s.rotX, 0, s.rotZ);
+              }
+              this.syncPieceShadow(
+                moving,
+                s.x,
+                s.z,
+                s.yOffset,
+                s.shadowOpacity,
+                s.shadowScale,
+                dirX,
+                dirZ,
+              );
+            },
+            onComplete: () => {
+              if (isFlip) swapBanqiFace();
+              this.resetPieceVisual(moving, payload.to);
+            },
+          },
+          {
+            id: 'defender',
+            delayMs: capProfile.impactTimeMs,
+            durationMs: capProfile.ejectionDurationMs,
+            onUpdate: (p) => {
+              const e = evaluateCapturedEjection(
+                capStart,
+                ejection,
+                BASE_PIECE_Y,
+                BOARD_THICKNESS,
+                p,
+              );
+              capHandle.group.position.set(e.x, e.y, e.z);
+              capHandle.group.rotation.set(e.rotX, 0, e.rotZ);
+              capHandle.group.scale.setScalar(e.scale);
+              this.syncPieceShadow(
+                capHandle,
+                capStart.x,
+                capStart.z,
+                Math.max(0, e.y - BASE_PIECE_Y),
+                e.shadowOpacity,
+              );
+            },
+            onComplete: () => cleanupCaptured(capHandle),
+            onCancel: () => cleanupCaptured(capHandle),
+          },
+        ],
+        () => {
+          this.needsRender = true;
+          onComplete?.();
+        },
+      );
+
+      this.needsRender = true;
+      return capProfile.totalDurationMs;
+    }
+
+    // Case 2: Banqi Flip-Reveal (non-capture)
+    if (isFlip && payload.flipReveal) {
+      const profile = computeBanqiRevealProfile(dist);
+      hooks?.onPickup?.();
+      this.anim.scheduleEvent(
+        `${groupId}:land-fx`,
+        Math.round(profile.durationMs * profile.landingTouchdown),
+        () => {
+          hooks?.onLanding?.();
+          AnimationController.createContactRing(
+            this.effectsGroup,
+            targetVec.x,
+            targetVec.z,
+            false,
+            this.anim,
+            `${groupId}:land-ring`,
+          );
+        },
+      );
+
+      this.anim.add(
+        `${groupId}:flip`,
+        profile.durationMs,
+        (p) => {
+          const exz = easeInOutCubic(Math.min(1, p / profile.landingTouchdown));
+          const x = THREE.MathUtils.lerp(startVec.x, targetVec.x, exz);
+          const z = THREE.MathUtils.lerp(startVec.z, targetVec.z, exz);
+
+          let yOffset = 0;
+          if (p < profile.landingTouchdown) {
+            const u = p / profile.landingTouchdown;
+            yOffset = Math.sin(u * Math.PI) * profile.peakHeight;
+          } else {
+            const b = (p - profile.landingTouchdown) / (1 - profile.landingTouchdown);
+            yOffset = Math.sin(b * Math.PI) * 0.03;
+          }
+
+          if (p >= profile.flipStart && p <= profile.flipEnd) {
+            const fu = (p - profile.flipStart) / (profile.flipEnd - profile.flipStart);
+            moving.group.rotation.set(0.08 * Math.sin(fu * Math.PI), 0, startRotZ * (1 - easeInOutCubic(fu)));
+          } else if (p > profile.flipEnd) {
+            moving.group.rotation.set(0, 0, 0);
+          }
+
+          if (p >= profile.flipMid) {
+            swapBanqiFace();
+          }
+
+          moving.group.position.set(x, BASE_PIECE_Y + yOffset, z);
+          this.syncPieceShadow(moving, x, z, yOffset, 1, undefined, dirX, dirZ);
+        },
+        () => {
+          swapBanqiFace();
+          this.resetPieceVisual(moving, payload.to);
+          this.needsRender = true;
+          onComplete?.();
+        },
+      );
+
+      this.needsRender = true;
+      return profile.durationMs;
+    }
+
+    // Case 3: Normal Move (6-stage physical arc)
+    const profile = computeNormalMoveProfile(dist);
+    hooks?.onPickup?.();
+    this.anim.scheduleEvent(
+      `${groupId}:land-fx`,
+      Math.round(profile.durationMs * profile.landingTouchdown),
+      () => {
+        hooks?.onLanding?.();
+        AnimationController.createContactRing(
+          this.effectsGroup,
+          targetVec.x,
+          targetVec.z,
+          false,
+          this.anim,
+          `${groupId}:land-ring`,
+        );
+      },
+    );
+
+    this.anim.add(
+      `${groupId}:move`,
+      profile.durationMs,
+      (p) => {
+        const s = evaluateNormalMove(startVec, targetVec, profile, p);
+        moving.group.position.set(s.x, BASE_PIECE_Y + s.yOffset, s.z);
+        moving.group.rotation.set(s.rotX, 0, s.rotZ);
+        moving.group.scale.set(s.scaleX, s.scaleY, s.scaleZ);
+        this.syncPieceShadow(
+          moving,
+          s.x,
+          s.z,
+          s.yOffset,
+          s.shadowOpacity,
+          s.shadowScale,
+          dirX,
+          dirZ,
+        );
+      },
+      () => {
+        this.resetPieceVisual(moving, payload.to);
         this.needsRender = true;
         onComplete?.();
       },
     );
 
     this.needsRender = true;
+    return profile.durationMs;
   }
 
   setSelection(
@@ -1023,7 +1293,7 @@ export class BoardRenderer3D {
     const orthoHeight = Math.max(1e-3, this.camera.top - this.camera.bottom);
     const pxPerWorldUnit = clientHeight / orthoHeight;
     const pieceDiameterCssPx = PIECE_RADIUS * 2 * pxPerWorldUnit;
-    const glyphCssPx = pieceDiameterCssPx * 0.914 * (528 / 768);
+    const glyphCssPx = pieceDiameterCssPx * 0.914 * (544 / 768);
     const t = computeGridCssThicknesses(pxPerWorldUnit);
     return {
       dpr: window.devicePixelRatio || 1,
@@ -1067,6 +1337,10 @@ export class BoardRenderer3D {
     this.clearGroup(this.effectsGroup);
 
     this.pieceAssets.dispose();
+    for (const handle of this.pieceMap.values()) {
+      handle.contactShadowMat.dispose();
+    }
+    this.pieceMap.clear();
     this.boardSurfaceTex.dispose();
     this.boardShadowTex.dispose();
     this.walnutFrameTex.dispose();

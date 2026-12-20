@@ -65,6 +65,7 @@ export class MenuPreview3D {
   private readonly boardTex: THREE.CanvasTexture;
   private readonly frameTex: THREE.CanvasTexture;
   private readonly gridMat: THREE.MeshBasicMaterial;
+  private readonly shadowMats: THREE.MeshBasicMaterial[] = [];
   private readonly geos: THREE.BufferGeometry[] = [];
   private readonly mats: THREE.Material[] = [];
   private readonly resizeObserver: ResizeObserver;
@@ -175,6 +176,7 @@ export class MenuPreview3D {
       const pz = 4.5 - d.rank;
       handle.group.position.set(px, PIECE_HEIGHT / 2 + 0.004, pz);
       handle.contactShadow.position.set(px - 0.014, 0.0068, pz - 0.018);
+      this.shadowMats.push(handle.contactShadowMat);
       this.root.add(handle.contactShadow);
       this.root.add(handle.group);
     });
@@ -221,6 +223,7 @@ export class MenuPreview3D {
     }
     this.resizeObserver.disconnect();
     this.pieceAssets.dispose();
+    for (const m of this.shadowMats) m.dispose();
     this.boardTex.dispose();
     this.frameTex.dispose();
     this.gridMat.dispose();

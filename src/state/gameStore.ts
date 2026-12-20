@@ -516,7 +516,11 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   startMatch({ mode, difficulty, playerColor, timeControlId, soundEnabled, reducedMotion }) {
     matchGeneration++;
     const gen = matchGeneration;
-    if (animSafetyTimer) clearTimeout(animSafetyTimer);
+    if (animSafetyTimer) {
+      clearTimeout(animSafetyTimer);
+      animSafetyTimer = null;
+    }
+    rendererRef?.cancelAnimations();
 
     getXiangqiEngine().cancel();
     getBanqiEngine().cancel();
@@ -616,7 +620,11 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
     matchGeneration++;
     const gen = matchGeneration;
-    if (animSafetyTimer) clearTimeout(animSafetyTimer);
+    if (animSafetyTimer) {
+      clearTimeout(animSafetyTimer);
+      animSafetyTimer = null;
+    }
+    rendererRef?.cancelAnimations();
 
     getXiangqiEngine().cancel();
     getBanqiEngine().cancel();
@@ -968,6 +976,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       gameClock.switchTurn(xiangqiGame.turn);
       if (state.paused) gameClock.pause();
 
+      rendererRef?.cancelAnimations();
       rendererRef?.setHintMove(null);
       rendererRef?.setSelection(null, [], () => false);
       rendererRef?.syncBoard(toXiangqiRenderItems(pos.board, xiangqiIdGrid), false);
@@ -1200,7 +1209,11 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   returnToMenu() {
     matchGeneration++;
-    if (animSafetyTimer) clearTimeout(animSafetyTimer);
+    if (animSafetyTimer) {
+      clearTimeout(animSafetyTimer);
+      animSafetyTimer = null;
+    }
+    rendererRef?.cancelAnimations();
     getXiangqiEngine().cancel();
     getBanqiEngine().cancel();
     gameClock.stop();
@@ -1306,6 +1319,11 @@ gameClock.setCallbacks({
       return;
     }
 
+    if (animSafetyTimer) {
+      clearTimeout(animSafetyTimer);
+      animSafetyTimer = null;
+    }
+    rendererRef?.cancelAnimations();
     rendererRef?.setSelection(null, [], () => false);
     soundManager.playGameOver(nextStatus.winner === state.playerColor);
     useGameStore.setState({
@@ -1327,8 +1345,11 @@ gameClock.setCallbacks({
   },
 });
 
-function beginAnimationLock(expectedGeneration: number): () => void {
-  if (animSafetyTimer) clearTimeout(animSafetyTimer);
+function beginAnimationLock(expectedGeneration: number, expectedDurationMs = 520): () => void {
+  if (animSafetyTimer) {
+    clearTimeout(animSafetyTimer);
+    animSafetyTimer = null;
+  }
   const { reducedMotion } = useGameStore.getState().settings;
   if (reducedMotion || !rendererRef) {
     return () => undefined;
@@ -1351,8 +1372,30 @@ function beginAnimationLock(expectedGeneration: number): () => void {
     }
   };
 
-  animSafetyTimer = setTimeout(finish, 480);
+  // Generous duration-aware safety watchdog (never cuts off an 800ms capture ejection early)
+  animSafetyTimer = setTimeout(finish, Math.max(950, expectedDurationMs + 500));
   return finish;
+}
+
+function waitForAnimationIdle(expectedGeneration: number): Promise<void> {
+  if (!useGameStore.getState().isAnimating || expectedGeneration !== matchGeneration) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    const start = performance.now();
+    const poll = () => {
+      if (
+        expectedGeneration !== matchGeneration ||
+        !useGameStore.getState().isAnimating ||
+        performance.now() - start > 1400
+      ) {
+        resolve();
+        return;
+      }
+      setTimeout(poll, 32);
+    };
+    setTimeout(poll, 32);
+  });
 }
 
 function commitMoveAndProceed(move: Move, expectedGeneration: number): void {
@@ -1375,14 +1418,30 @@ function commitMoveAndProceed(move: Move, expectedGeneration: number): void {
     const caps = computeCapturedFromXiangqi(xiangqiGame);
     const undoInfo = refreshUndoState('xiangqi', state.playerColor, false);
 
+    const soundHooks = nextStatus.over
+      ? undefined
+      : {
+          onPickup: () => soundManager.playPickup(),
+          onImpact: () => {
+            if (record.check) soundManager.playCheck();
+            else soundManager.playCapture();
+          },
+          onLanding: () => {
+            if (record.check) soundManager.playCheck();
+            else soundManager.playMove();
+          },
+          onBounce: () => soundManager.playCaptureRoll(),
+        };
+
     if (movingId && rendererRef) {
-      const finishAnim = beginAnimationLock(expectedGeneration);
+      const finishAnim = beginAnimationLock(expectedGeneration, capturedId ? 840 : 520);
       rendererRef.animateMove(
         {
           pieceId: movingId,
           from: record.move.from,
           to: record.move.to,
           capturedId,
+          soundHooks,
         },
         finishAnim,
       );
@@ -1397,9 +1456,11 @@ function commitMoveAndProceed(move: Move, expectedGeneration: number): void {
       gameClock.stop();
       soundManager.playGameOver(nextStatus.winner === state.playerColor);
     } else {
-      if (record.check) soundManager.playCheck();
-      else if (record.captured) soundManager.playCapture();
-      else soundManager.playMove();
+      if (!movingId || !rendererRef) {
+        if (record.check) soundManager.playCheck();
+        else if (record.captured) soundManager.playCapture();
+        else soundManager.playMove();
+      }
       gameClock.switchTurn(xiangqiGame.turn);
     }
 
@@ -1451,8 +1512,27 @@ function commitMoveAndProceed(move: Move, expectedGeneration: number): void {
     const caps = computeCapturedFromBanqi(banqiGame);
     const undoInfo = refreshUndoState('banqi', state.playerColor, false);
 
+    const soundHooks = nextStatus.over
+      ? undefined
+      : {
+          onPickup: () => soundManager.playPickup(),
+          onFlip: () => {
+            if (record.check) soundManager.playCheck();
+            else soundManager.playFlip();
+          },
+          onImpact: () => {
+            if (record.check) soundManager.playCheck();
+            else soundManager.playCapture();
+          },
+          onLanding: () => {
+            if (record.check) soundManager.playCheck();
+            else if (!record.wasHiddenMove) soundManager.playMove();
+          },
+          onBounce: () => soundManager.playCaptureRoll(),
+        };
+
     if (rendererRef) {
-      const finishAnim = beginAnimationLock(expectedGeneration);
+      const finishAnim = beginAnimationLock(expectedGeneration, record.captured ? 840 : 560);
       rendererRef.animateMove(
         {
           pieceId: record.movedPieceId,
@@ -1462,6 +1542,7 @@ function commitMoveAndProceed(move: Move, expectedGeneration: number): void {
           flipReveal: record.revealedType
             ? { color: record.color, revealedType: record.revealedType }
             : null,
+          soundHooks,
         },
         finishAnim,
       );
@@ -1481,10 +1562,12 @@ function commitMoveAndProceed(move: Move, expectedGeneration: number): void {
       gameClock.stop();
       soundManager.playGameOver(nextStatus.winner === state.playerColor);
     } else {
-      if (record.check) soundManager.playCheck();
-      else if (record.wasHiddenMove) soundManager.playFlip();
-      else if (record.captured) soundManager.playCapture();
-      else soundManager.playMove();
+      if (!rendererRef) {
+        if (record.check) soundManager.playCheck();
+        else if (record.wasHiddenMove) soundManager.playFlip();
+        else if (record.captured) soundManager.playCapture();
+        else soundManager.playMove();
+      }
       gameClock.switchTurn(banqiGame.currentTurn);
     }
 
@@ -1555,6 +1638,8 @@ async function triggerAiTurn(gen: number): Promise<void> {
         movetimeMsOverride: maxBudget ? Math.min(maxBudget, 3500) : undefined,
       });
       if (gen !== matchGeneration || !xiangqiGame || xiangqiGame.status().over) return;
+      await waitForAnimationIdle(gen);
+      if (gen !== matchGeneration || !xiangqiGame || xiangqiGame.status().over) return;
 
       useGameStore.setState({
         aiThinking: false,
@@ -1573,6 +1658,8 @@ async function triggerAiTurn(gen: number): Promise<void> {
         difficulty: state.difficulty,
         movetimeMsOverride: maxBudget ? Math.min(maxBudget, 2800) : undefined,
       });
+      if (gen !== matchGeneration || !banqiGame || banqiGame.status().over) return;
+      await waitForAnimationIdle(gen);
       if (gen !== matchGeneration || !banqiGame || banqiGame.status().over) return;
 
       useGameStore.setState({

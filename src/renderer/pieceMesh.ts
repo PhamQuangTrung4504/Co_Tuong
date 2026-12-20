@@ -15,7 +15,7 @@ export interface PieceVisualAssets {
   bodyGeometry: THREE.LatheGeometry;
   capGeometry: THREE.CircleGeometry;
   shadowGeometry: THREE.PlaneGeometry;
-  shadowMaterial: THREE.MeshBasicMaterial;
+  shadowTexture: THREE.CanvasTexture;
   rimMaterials: Record<Color, THREE.MeshStandardMaterial>;
   faceMaterials: Record<string, THREE.MeshBasicMaterial>;
   backMaterials: Record<Color, THREE.MeshBasicMaterial>;
@@ -49,15 +49,9 @@ export function createPieceVisualAssets(maxAnisotropy = 8): PieceVisualAssets {
   const capGeometry = new THREE.CircleGeometry(PIECE_RADIUS * 0.914, 48);
   const shadowGeometry = new THREE.PlaneGeometry(PIECE_RADIUS * 2.04, PIECE_RADIUS * 2.04);
 
-  const shadowTex = createPieceContactShadowTexture();
+  const shadowTexture = createPieceContactShadowTexture();
   const redRimTex = createWoodGrainTexture('#984228', '#78301c', 256, maxAnisotropy);
   const blackRimTex = createWoodGrainTexture('#463b34', '#2f2823', 256, maxAnisotropy);
-
-  const shadowMaterial = new THREE.MeshBasicMaterial({
-    map: shadowTex,
-    transparent: true,
-    depthWrite: false,
-  });
 
   const rimMaterials: Record<Color, THREE.MeshStandardMaterial> = {
     w: new THREE.MeshStandardMaterial({
@@ -74,7 +68,7 @@ export function createPieceVisualAssets(maxAnisotropy = 8): PieceVisualAssets {
 
   // Unlit face materials keep Hanzi ink and ivory brightness consistent regardless of light angle
   const faceMaterials: Record<string, THREE.MeshBasicMaterial> = {};
-  const texturesToDispose: THREE.Texture[] = [shadowTex, redRimTex, blackRimTex];
+  const texturesToDispose: THREE.Texture[] = [shadowTexture, redRimTex, blackRimTex];
 
   for (const color of ['w', 'b'] as const) {
     for (const type of PIECE_TYPES) {
@@ -106,7 +100,7 @@ export function createPieceVisualAssets(maxAnisotropy = 8): PieceVisualAssets {
     bodyGeometry,
     capGeometry,
     shadowGeometry,
-    shadowMaterial,
+    shadowTexture,
     rimMaterials,
     faceMaterials,
     backMaterials,
@@ -114,7 +108,6 @@ export function createPieceVisualAssets(maxAnisotropy = 8): PieceVisualAssets {
       bodyGeometry.dispose();
       capGeometry.dispose();
       shadowGeometry.dispose();
-      shadowMaterial.dispose();
       rimMaterials.w.dispose();
       rimMaterials.b.dispose();
       backMaterials.w.dispose();
@@ -134,6 +127,7 @@ export interface PieceMeshHandle {
   topCap: THREE.Mesh;
   bottomCap: THREE.Mesh;
   contactShadow: THREE.Mesh;
+  contactShadowMat: THREE.MeshBasicMaterial;
   color: Color;
   revealed: boolean;
   displayType: PieceType | null;
@@ -176,7 +170,14 @@ export function buildPieceMesh(
     group.rotation.z = Math.PI;
   }
 
-  const contactShadow = new THREE.Mesh(assets.shadowGeometry, assets.shadowMaterial);
+  const contactShadowMat = new THREE.MeshBasicMaterial({
+    map: assets.shadowTexture,
+    transparent: true,
+    depthWrite: false,
+    opacity: 1.0,
+    toneMapped: false,
+  });
+  const contactShadow = new THREE.Mesh(assets.shadowGeometry, contactShadowMat);
   contactShadow.rotation.x = -Math.PI / 2;
 
   return {
@@ -184,6 +185,7 @@ export function buildPieceMesh(
     topCap,
     bottomCap,
     contactShadow,
+    contactShadowMat,
     color,
     revealed,
     displayType,

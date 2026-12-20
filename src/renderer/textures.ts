@@ -262,13 +262,13 @@ export function createPieceFaceTexture(
 
   // Single delicate hairline engraved accent so piece face stays clean and non-coin-like
   ctx.strokeStyle = hairline;
-  ctx.lineWidth = 5.5;
+  ctx.lineWidth = 4.8;
   ctx.beginPath();
-  ctx.arc(cx, cy, 354, 0, Math.PI * 2);
+  ctx.arc(cx, cy, 358, 0, Math.PI * 2);
   ctx.stroke();
 
   const glyph = color === 'w' ? RED_HANZI[type] : BLACK_HANZI[type];
-  drawCalibratedHanzi(ctx, glyph, cx, cy, 528, ink);
+  drawCalibratedHanzi(ctx, glyph, cx, cy, 544, ink);
 
   return configureCrispTexture(new THREE.CanvasTexture(canvas), maxAnisotropy);
 }
