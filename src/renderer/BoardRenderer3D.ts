@@ -137,24 +137,24 @@ export class BoardRenderer3D {
     const hemi = new THREE.HemisphereLight(0xffffff, 0xb8a894, 1.18);
     this.scene.add(hemi);
 
-    this.dirLight = new THREE.DirectionalLight(0xfffaf0, 1.38);
-    this.dirLight.position.set(4.8, 13.5, 5.5);
+    this.dirLight = new THREE.DirectionalLight(0xfffaf0, 1.32);
+    this.dirLight.position.set(3.8, 15.0, 4.4);
     this.dirLight.castShadow = true;
     this.dirLight.shadow.mapSize.set(2048, 2048);
     this.dirLight.shadow.camera.near = 2;
-    this.dirLight.shadow.camera.far = 32;
-    const d = 6.2;
+    this.dirLight.shadow.camera.far = 34;
+    const d = 8.4;
     this.dirLight.shadow.camera.left = -d;
     this.dirLight.shadow.camera.right = d;
     this.dirLight.shadow.camera.top = d;
     this.dirLight.shadow.camera.bottom = -d;
-    this.dirLight.shadow.bias = -0.0008;
-    this.dirLight.shadow.normalBias = 0.012;
-    this.dirLight.shadow.radius = 1.3;
+    this.dirLight.shadow.bias = -0.0005;
+    this.dirLight.shadow.normalBias = 0.008;
+    this.dirLight.shadow.radius = 1.1;
     this.scene.add(this.dirLight);
     this.applyQualitySettings();
 
-    const fillLight = new THREE.DirectionalLight(0xeef5f2, 0.36);
+    const fillLight = new THREE.DirectionalLight(0xeef5f2, 0.42);
     fillLight.position.set(-5.5, 8.0, -4.5);
     this.scene.add(fillLight);
 
@@ -276,11 +276,11 @@ export class BoardRenderer3D {
   }
 
   private syncPieceShadow(handle: PieceMeshHandle, x: number, z: number, liftHeight = 0): void {
-    // Match studio key light at (+4.8, +13.5, +5.5) -> tight contact shadow hugs base cleanly
+    // Match studio key light at (+3.8, +15.0, +4.4) -> tight contact shadow hugs piece foot cleanly
     handle.contactShadow.position.set(
-      x - 0.024 - liftHeight * 0.08,
+      x - 0.018 - liftHeight * 0.07,
       SHADOW_Y,
-      z - 0.026 - liftHeight * 0.08,
+      z - 0.02 - liftHeight * 0.07,
     );
     const s = 1 + liftHeight * 0.22;
     handle.contactShadow.scale.set(s, s, 1);
@@ -329,8 +329,8 @@ export class BoardRenderer3D {
     const right = new THREE.Vector3().crossVectors(forward, worldUp).normalize();
     const camUp = new THREE.Vector3().crossVectors(right, forward).normalize();
 
-    const halfBoardW = BOARD_SURFACE_W / 2 + 0.4;
-    const halfBoardD = BOARD_SURFACE_D / 2 + 0.4;
+    const halfBoardW = BOARD_SURFACE_W / 2 + 0.32;
+    const halfBoardD = BOARD_SURFACE_D / 2 + 0.32;
     let maxHalfX = 0;
     let maxHalfY = 0;
 
@@ -344,7 +344,7 @@ export class BoardRenderer3D {
       }
     }
 
-    const fillRatio = vw <= 640 || vh <= 520 ? 0.96 : 0.945;
+    const fillRatio = vw <= 640 || vh <= 520 ? 0.975 : 0.965;
     const halfH = Math.max(maxHalfY / fillRatio, (maxHalfX / fillRatio) / aspect);
     const halfW = halfH * aspect;
 
@@ -406,7 +406,8 @@ export class BoardRenderer3D {
 
   private applyQualitySettings(): void {
     const effective = this.softwareGpu ? 'low' : this.quality;
-    const maxDpr = effective === 'high' ? 2 : effective === 'medium' ? 1.5 : 1;
+    // Keep glyphs and grid crisp on Retina displays even when using reduced shadow resolution
+    const maxDpr = effective === 'high' ? 2 : 1.5;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
 
     const shadowRes = effective === 'high' ? 2048 : 1024;

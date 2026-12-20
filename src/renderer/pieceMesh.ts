@@ -46,7 +46,7 @@ function createSculptedBodyGeometry(): THREE.LatheGeometry {
 export function createPieceVisualAssets(maxAnisotropy = 8): PieceVisualAssets {
   const bodyGeometry = createSculptedBodyGeometry();
   const capGeometry = new THREE.CircleGeometry(PIECE_RADIUS * 0.905, 48);
-  const shadowGeometry = new THREE.PlaneGeometry(PIECE_RADIUS * 2.18, PIECE_RADIUS * 2.18);
+  const shadowGeometry = new THREE.PlaneGeometry(PIECE_RADIUS * 2.08, PIECE_RADIUS * 2.08);
 
   const shadowTex = createPieceContactShadowTexture();
   const redRimTex = createWoodGrainTexture('#944128', '#722d19', 256, maxAnisotropy);
@@ -168,7 +168,7 @@ export function buildPieceMesh(
   group.add(topCap);
 
   const bottomCap = new THREE.Mesh(assets.capGeometry, assets.backMaterials[color]);
-  bottomCap.rotation.x = Math.PI / 2;
+  bottomCap.rotation.set(Math.PI / 2, 0, Math.PI);
   bottomCap.position.y = -PIECE_HEIGHT / 2 + 0.009;
   bottomCap.receiveShadow = true;
   group.add(bottomCap);

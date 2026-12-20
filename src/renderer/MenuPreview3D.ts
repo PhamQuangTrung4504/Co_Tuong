@@ -89,12 +89,12 @@ export class MenuPreview3D {
     const hemi = new THREE.HemisphereLight(0xffffff, 0xb8a894, 1.18);
     this.scene.add(hemi);
 
-    const key = new THREE.DirectionalLight(0xfffaf0, 1.38);
-    key.position.set(4.8, 13.5, 5.5);
+    const key = new THREE.DirectionalLight(0xfffaf0, 1.32);
+    key.position.set(3.8, 15.0, 4.4);
     key.castShadow = true;
     this.scene.add(key);
 
-    const fill = new THREE.DirectionalLight(0xeef5f2, 0.36);
+    const fill = new THREE.DirectionalLight(0xeef5f2, 0.42);
     fill.position.set(-5.5, 8.0, -4.5);
     this.scene.add(fill);
 

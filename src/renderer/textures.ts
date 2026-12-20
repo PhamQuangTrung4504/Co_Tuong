@@ -117,9 +117,9 @@ export function createPieceContactShadowTexture(): THREE.CanvasTexture {
 
   ctx.clearRect(0, 0, size, size);
   const grad = ctx.createRadialGradient(c, c, size * 0.0, c, c, size * 0.49);
-  grad.addColorStop(0, 'rgba(22, 12, 4, 0.44)');
-  grad.addColorStop(0.68, 'rgba(22, 12, 4, 0.44)');
-  grad.addColorStop(0.84, 'rgba(22, 12, 4, 0.16)');
+  grad.addColorStop(0, 'rgba(22, 12, 4, 0.30)');
+  grad.addColorStop(0.66, 'rgba(22, 12, 4, 0.28)');
+  grad.addColorStop(0.84, 'rgba(22, 12, 4, 0.10)');
   grad.addColorStop(1, 'rgba(22, 12, 4, 0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
@@ -186,23 +186,23 @@ export function createBoardSurfaceTexture(maxAnisotropy = 8): THREE.CanvasTextur
   const gx = (file: number) => padX + file * cellX;
   const gy = (rankFromTop: number) => padY + rankFromTop * cellY;
 
-  // Gentle natural maple river wash (not a harsh white band)
+  // Subtle continuous oak river band (avoids harsh bright stripe)
   const riverGrad = ctx.createLinearGradient(0, gy(4), 0, gy(5));
-  riverGrad.addColorStop(0, 'rgba(255, 250, 236, 0.32)');
-  riverGrad.addColorStop(0.5, 'rgba(255, 250, 236, 0.42)');
-  riverGrad.addColorStop(1, 'rgba(255, 250, 236, 0.32)');
+  riverGrad.addColorStop(0, 'rgba(255, 250, 236, 0.14)');
+  riverGrad.addColorStop(0.5, 'rgba(255, 250, 236, 0.20)');
+  riverGrad.addColorStop(1, 'rgba(255, 250, 236, 0.14)');
   ctx.fillStyle = riverGrad;
   ctx.fillRect(gx(0), gy(4), cellX * 8, cellY);
 
-  ctx.strokeStyle = '#2a1608';
+  ctx.strokeStyle = '#241307';
   ctx.lineCap = 'square';
 
   // Outer decorative frame
-  ctx.lineWidth = 11.5;
+  ctx.lineWidth = 12.5;
   ctx.strokeRect(gx(0) - 24, gy(0) - 24, cellX * 8 + 48, cellY * 9 + 48);
 
   // Main grid border
-  ctx.lineWidth = 7.0;
+  ctx.lineWidth = 7.8;
   ctx.strokeRect(gx(0), gy(0), cellX * 8, cellY * 9);
 
   // 10 horizontal rank lines
@@ -227,7 +227,7 @@ export function createBoardSurfaceTexture(maxAnisotropy = 8): THREE.CanvasTextur
   }
 
   // Palace X-diagonals
-  ctx.lineWidth = 6.0;
+  ctx.lineWidth = 6.6;
   const drawDiag = (f1: number, r1: number, f2: number, r2: number) => {
     ctx.beginPath();
     ctx.moveTo(gx(f1), gy(r1));
@@ -262,7 +262,7 @@ export function createBoardSurfaceTexture(maxAnisotropy = 8): THREE.CanvasTextur
     }
   };
 
-  ctx.lineWidth = 5.2;
+  ctx.lineWidth = 5.8;
   drawStarTick(1, 2);
   drawStarTick(7, 2);
   drawStarTick(1, 7);
@@ -357,15 +357,15 @@ export function createPieceFaceTexture(
   const ink = color === 'w' ? '#b31d15' : '#141e1b';
   const ringColor = color === 'w' ? '#b31d15' : '#15201c';
 
-  // Single refined outer ring (no double/triple concentric coin rings)
+  // Single crisp, confident outer ring with clean breathing room around the Hanzi glyph
   ctx.strokeStyle = ringColor;
-  ctx.lineWidth = 11;
+  ctx.lineWidth = 16;
   ctx.beginPath();
-  ctx.arc(cx, cy, 342, 0, Math.PI * 2);
+  ctx.arc(cx, cy, 328, 0, Math.PI * 2);
   ctx.stroke();
 
   const glyph = color === 'w' ? RED_HANZI[type] : BLACK_HANZI[type];
-  drawCalibratedHanzi(ctx, glyph, cx, cy, 492, ink);
+  drawCalibratedHanzi(ctx, glyph, cx, cy, 476, ink);
 
   return configureCrispTexture(new THREE.CanvasTexture(canvas), maxAnisotropy);
 }
@@ -392,9 +392,9 @@ export function createBanqiBackTexture(color: Color, maxAnisotropy = 8): THREE.C
 
   const trim = color === 'w' ? '#f5e4c0' : '#e6e0cc';
   ctx.strokeStyle = trim;
-  ctx.lineWidth = 11;
+  ctx.lineWidth = 15;
   ctx.beginPath();
-  ctx.arc(cx, cy, 342, 0, Math.PI * 2);
+  ctx.arc(cx, cy, 328, 0, Math.PI * 2);
   ctx.stroke();
 
   drawCalibratedHanzi(ctx, '隱', cx, cy, 340, trim);
