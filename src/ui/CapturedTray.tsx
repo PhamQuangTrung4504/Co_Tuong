@@ -56,7 +56,7 @@ export function CapturedTray({
               data-capture-slot={ownerColor}
               aria-hidden="true"
             />
-            <span className={styles.emptyText}>{compact ? '—' : 'Chưa bắt quân'}</span>
+            <span className={styles.emptyText}>Chưa bắt quân</span>
           </>
         ) : (
           <>

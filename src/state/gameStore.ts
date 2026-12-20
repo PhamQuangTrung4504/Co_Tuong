@@ -1482,8 +1482,8 @@ function waitForAnimationIdle(expectedGeneration: number): Promise<void> {
     const poll = () => {
       if (
         expectedGeneration !== matchGeneration ||
-        !useGameStore.getState().isAnimating ||
-        performance.now() - start > 1400
+        (!useGameStore.getState().isAnimating && !useGameStore.getState().activeCaptureFlight) ||
+        performance.now() - start > 2400
       ) {
         resolve();
         return;

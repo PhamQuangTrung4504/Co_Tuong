@@ -610,6 +610,13 @@
   .boardStage {
     flex: 1;
     min-height: 0;
+    width: 100%;
+  }
+
+  .opponentBar,
+  .selfBar {
+    align-self: stretch;
+    width: 100%;
   }
 
   .playerBar {
@@ -866,12 +873,20 @@
   }
 
   .primaryDock {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 0.26rem;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 0.28rem;
   }
 
   .hintBtn {
-    grid-column: auto;
+    grid-column: span 2;
+  }
+
+  .primaryDock .actionBtn {
+    grid-column: span 2;
+  }
+
+  .mobileOnlyBtn {
+    grid-column: span 3;
   }
 
   .primaryDock .actionBtn,
@@ -879,7 +894,7 @@
     display: inline-flex;
     flex-direction: row;
     padding: 0.28rem 0.26rem;
-    min-height: 34px;
+    min-height: 36px;
     font-size: 0.72rem;
   }
 
