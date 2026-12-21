@@ -217,7 +217,12 @@ test.describe('Kỳ Đạo 2.5D Upgrade — Full E2E, Warnings, Rules & Multi-Vi
     const afterCap = await page.evaluate(() => window.__KYDAO_TEST__?.getPublicState());
     expect(afterCap?.capturedByRedCount).toBe(1);
     await expect(page.getByTestId('capture-chip-w')).toHaveCount(1);
-    await expect(page.getByTestId('capture-tray-w')).toContainText('馬');
+    const capImg = page.getByTestId('capture-chip-w').locator('img');
+    await expect(capImg).toBeVisible();
+    await expect(capImg).toHaveAttribute('src', /b-n\.webp$/);
+    await expect(capImg).toHaveAttribute('alt', /Mã/);
+    const imgLoaded = await capImg.evaluate((el) => (el as HTMLImageElement).naturalWidth > 0);
+    expect(imgLoaded).toBe(true);
 
     // Undo restores tray cleanly to 0
     await page.getByTestId('undo-btn').click();
