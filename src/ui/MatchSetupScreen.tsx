@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { getPieceSpriteUrl } from '../assets/game/pieceArtCatalog';
 import { DIFFICULTY_LEVELS, DIFFICULTY_ORDER, type DifficultyId } from '../config/aiLevels';
 import { TIME_CONTROLS, TIME_CONTROL_ORDER, type TimeControlId } from '../config/timeControls';
 import type { Color } from '../rules/types';
@@ -63,7 +64,12 @@ export function MatchSetupScreen() {
               aria-pressed={playerColor === 'w'}
               data-testid="setup-color-w"
             >
-              <span className={styles.pieceSampleRed}>帥</span>
+              <img
+                src={getPieceSpriteUrl('w', 'k')}
+                alt=""
+                className={styles.pieceSampleSprite}
+                draggable={false}
+              />
               <div className={styles.sideMeta}>
                 <strong>Quân Đỏ</strong>
                 <small>Đi trước nước đầu tiên</small>
@@ -77,7 +83,12 @@ export function MatchSetupScreen() {
               aria-pressed={playerColor === 'b'}
               data-testid="setup-color-b"
             >
-              <span className={styles.pieceSampleBlack}>將</span>
+              <img
+                src={getPieceSpriteUrl('b', 'k')}
+                alt=""
+                className={styles.pieceSampleSprite}
+                draggable={false}
+              />
               <div className={styles.sideMeta}>
                 <strong>Quân Đen</strong>
                 <small>Đi sau, AI khai cuộc</small>

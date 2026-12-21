@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { getPlayerEmblemUrl, preloadPieceArtAssets } from '../assets/game/pieceArtCatalog';
 import { DIFFICULTY_LEVELS } from '../config/aiLevels';
 import { formatScoreLabel } from '../engine/types';
 import { BoardRenderer3D } from '../renderer/BoardRenderer3D';
@@ -101,6 +102,7 @@ export function GameScreen() {
   const returnToMenu = useGameStore((s) => s.returnToMenu);
 
   useEffect(() => {
+    preloadPieceArtAssets();
     const el = boardHostRef.current;
     if (!el) return;
     const renderer = new BoardRenderer3D(el, {
@@ -144,12 +146,13 @@ export function GameScreen() {
           className={`${styles.playerBar} ${styles.opponentBar} ${isAiTurn ? styles.barActive : ''}`}
         >
           <div className={styles.identity}>
-            <div
-              className={`${styles.avatar} ${
-                aiColor === 'w' ? styles.avatarRed : styles.avatarBlack
-              }`}
-            >
-              {aiColor === 'w' ? '帥' : '將'}
+            <div className={styles.avatar}>
+              <img
+                src={getPlayerEmblemUrl(aiColor)}
+                alt={aiColor === 'w' ? 'Huy hiệu Đỏ' : 'Huy hiệu Đen'}
+                className={styles.avatarImg}
+                draggable={false}
+              />
             </div>
             <div className={styles.meta}>
               <div className={styles.nameRow}>
@@ -297,12 +300,13 @@ export function GameScreen() {
           className={`${styles.playerBar} ${styles.selfBar} ${isPlayerTurn ? styles.barActive : ''}`}
         >
           <div className={styles.identity}>
-            <div
-              className={`${styles.avatar} ${
-                playerColor === 'w' ? styles.avatarRed : styles.avatarBlack
-              }`}
-            >
-              {playerColor === 'w' ? '帥' : '將'}
+            <div className={styles.avatar}>
+              <img
+                src={getPlayerEmblemUrl(playerColor)}
+                alt={playerColor === 'w' ? 'Huy hiệu Đỏ' : 'Huy hiệu Đen'}
+                className={styles.avatarImg}
+                draggable={false}
+              />
             </div>
             <div className={styles.meta}>
               <div className={styles.nameRow}>

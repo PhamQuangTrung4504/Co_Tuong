@@ -1,10 +1,16 @@
+import { getPieceSpriteUrl } from '../assets/game/pieceArtCatalog';
 import type { Color, PieceType } from '../rules/types';
 import type { CapturedTrayItem } from '../state/gameStore';
 import styles from './CapturedTray.module.css';
 
-const HANZI_MAP: Record<Color, Record<PieceType, string>> = {
-  w: { k: '帥', a: '仕', b: '相', n: '傌', r: '俥', c: '炮', p: '兵' },
-  b: { k: '將', a: '士', b: '象', n: '馬', r: '車', c: '砲', p: '卒' },
+const PIECE_VN_MAP: Record<PieceType, string> = {
+  k: 'Tướng',
+  a: 'Sĩ',
+  b: 'Tượng',
+  n: 'Mã',
+  r: 'Xe',
+  c: 'Pháo',
+  p: 'Tốt',
 };
 
 interface CapturedTrayProps {
@@ -67,16 +73,23 @@ export function CapturedTray({
               return (
                 <span
                   key={`${item.color}-${item.type}-${idx}`}
-                  className={`${styles.chip} ${
-                    item.color === 'w' ? styles.chipRed : styles.chipBlack
-                  } ${isPending ? styles.chipPending : ''} ${
+                  className={`${styles.chip} ${isPending ? styles.chipPending : ''} ${
                     isJustArrived ? styles.chipSettle : ''
                   }`}
                   data-capture-slot={isAnchor ? ownerColor : undefined}
                   data-testid={isPending ? undefined : `capture-chip-${ownerColor}`}
-                  title={item.wasHidden ? 'Quân úp bị ăn' : undefined}
+                  title={
+                    item.wasHidden
+                      ? `Quân úp bị ăn (${PIECE_VN_MAP[item.type]})`
+                      : PIECE_VN_MAP[item.type]
+                  }
                 >
-                  {HANZI_MAP[item.color][item.type]}
+                  <img
+                    src={getPieceSpriteUrl(item.color, item.type)}
+                    alt={`${PIECE_VN_MAP[item.type]} ${item.color === 'w' ? 'Đỏ' : 'Đen'}`}
+                    className={styles.spriteImg}
+                    draggable={false}
+                  />
                 </span>
               );
             })}

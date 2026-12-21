@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { getPieceSpriteUrl, preloadPieceArtAssets } from '../assets/game/pieceArtCatalog';
 import { DIFFICULTY_LEVELS } from '../config/aiLevels';
 import { TIME_CONTROLS } from '../config/timeControls';
 import { MenuPreview3D } from '../renderer/MenuPreview3D';
@@ -89,6 +90,7 @@ export function ModeSelectScreen() {
 
   useEffect(() => {
     preloadXiangqiEngine();
+    preloadPieceArtAssets();
   }, [preloadXiangqiEngine]);
 
   const activeTimeLabel = TIME_CONTROLS[settings.timeControlId].label;
@@ -101,7 +103,12 @@ export function ModeSelectScreen() {
         <header className={styles.header}>
           <div className={styles.brand}>
             <div className={styles.emblem} aria-hidden="true">
-              <span>帥</span>
+              <img
+                src={getPieceSpriteUrl('w', 'k')}
+                alt=""
+                className={styles.emblemSprite}
+                draggable={false}
+              />
             </div>
             <div>
               <h1 className={styles.title}>Kỳ Đạo</h1>

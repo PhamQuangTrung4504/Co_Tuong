@@ -1,29 +1,22 @@
 import { useEffect, useRef } from 'react';
+import { getPieceSpriteUrl } from '../assets/game/pieceArtCatalog';
 import { evaluateScreenCaptureTransfer } from '../renderer/animationProfiles';
-import type { Color, PieceType } from '../rules/types';
 import { useGameStore } from '../state/gameStore';
 import styles from './CaptureFlightOverlay.module.css';
 
-const HANZI_MAP: Record<Color, Record<PieceType, string>> = {
-  w: { k: '帥', a: '仕', b: '相', n: '傌', r: '俥', c: '炮', p: '兵' },
-  b: { k: '將', a: '士', b: '象', n: '馬', r: '車', c: '砲', p: '卒' },
-};
-
 /**
- * Fixed fullscreen screen-space bridge animating captured pieces cleanly from
- * their projected 3D board position to the attacker's live capture tray slot.
+ * Fixed fullscreen screen-space bridge animating the exact 3D-rendered piece sprite
+ * from its projected board position to the attacker's live capture tray slot.
  * Driven via direct DOM transforms inside rAF for zero per-frame React re-renders.
  */
 export function CaptureFlightOverlay() {
   const activeFlight = useGameStore((s) => s.activeCaptureFlight);
   const completeCaptureFlight = useGameStore((s) => s.completeCaptureFlight);
   const pieceRef = useRef<HTMLDivElement | null>(null);
-  const glyphRef = useRef<HTMLSpanElement | null>(null);
 
   useEffect(() => {
     if (!activeFlight) return;
     const el = pieceRef.current;
-    const glyphEl = glyphRef.current;
     if (!el) return;
 
     const flight = activeFlight;
@@ -41,15 +34,14 @@ export function CaptureFlightOverlay() {
           return {
             x: r.left + r.width * 0.5,
             y: r.top + r.height * 0.5,
-            sizePx: Math.max(20, Math.min(28, r.width)),
+            sizePx: Math.max(24, Math.min(34, r.width)),
           };
         }
       }
-      // Safe fallback inside viewport if slot anchor is temporarily unmeasured
       return {
         x: Math.max(40, Math.min(window.innerWidth - 40, 120)),
         y: flight.attackerColor === 'w' ? window.innerHeight - 60 : 60,
-        sizePx: 24,
+        sizePx: 30,
       };
     };
 
@@ -58,7 +50,7 @@ export function CaptureFlightOverlay() {
       const s = evaluateScreenCaptureTransfer(
         { x: flight.startX, y: flight.startY },
         { x: target.x, y: target.y },
-        flight.startDiameterPx,
+        flight.startDiameterPx * 1.12,
         target.sizePx,
         { width: window.innerWidth, height: window.innerHeight },
         t,
@@ -68,10 +60,7 @@ export function CaptureFlightOverlay() {
       el.style.height = `${s.sizePx.toFixed(1)}px`;
       el.style.opacity = s.opacity.toFixed(3);
       el.style.transform = `translate3d(${(s.x - half).toFixed(1)}px, ${(s.y - half).toFixed(1)}px, 0) rotate(${s.rotationDeg.toFixed(2)}deg)`;
-      el.style.boxShadow = `0 ${Math.max(2, s.shadowBlurPx * 0.5).toFixed(1)}px ${s.shadowBlurPx.toFixed(1)}px rgba(20, 12, 6, 0.34), inset 0 0 0 1px rgba(255, 252, 244, 0.65)`;
-      if (glyphEl) {
-        glyphEl.style.fontSize = `${Math.max(11, s.sizePx * 0.58).toFixed(1)}px`;
-      }
+      el.style.filter = `drop-shadow(0 ${Math.max(2, s.shadowBlurPx * 0.45).toFixed(1)}px ${s.shadowBlurPx.toFixed(1)}px rgba(10, 6, 3, 0.52))`;
     };
 
     applySample(0);
@@ -99,20 +88,15 @@ export function CaptureFlightOverlay() {
 
   if (!activeFlight) return null;
 
-  const glyph = HANZI_MAP[activeFlight.capturedColor][activeFlight.capturedType];
-
   return (
     <div className={styles.overlay} aria-hidden="true" data-testid="capture-flight-overlay">
-      <div
-        ref={pieceRef}
-        className={`${styles.flyingPiece} ${
-          activeFlight.capturedColor === 'w' ? styles.pieceRed : styles.pieceBlack
-        }`}
-        data-testid="capture-flight-piece"
-      >
-        <span ref={glyphRef} className={styles.glyph}>
-          {glyph}
-        </span>
+      <div ref={pieceRef} className={styles.flyingPiece} data-testid="capture-flight-piece">
+        <img
+          src={getPieceSpriteUrl(activeFlight.capturedColor, activeFlight.capturedType)}
+          alt=""
+          className={styles.spriteImg}
+          draggable={false}
+        />
       </div>
     </div>
   );
