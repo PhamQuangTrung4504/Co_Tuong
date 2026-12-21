@@ -244,6 +244,29 @@
   animation: toastIn var(--dur-med) var(--ease-out) forwards;
 }
 
+@media (min-width: 1180px) {
+  .warningPopup {
+    left: max(0.9rem, calc((100vw - 1560px) * 0.5 + 0.9rem));
+    top: 50%;
+    transform: translateY(-50%);
+    width: 256px;
+    min-width: 0;
+    max-width: 256px;
+    animation: toastInLeft var(--dur-med) var(--ease-out) forwards;
+  }
+}
+
+@keyframes toastInLeft {
+  from {
+    opacity: 0;
+    transform: translate(-8px, -50%);
+  }
+  to {
+    opacity: 1;
+    transform: translate(0, -50%);
+  }
+}
+
 @keyframes toastIn {
   from {
     opacity: 0;

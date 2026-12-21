@@ -84,8 +84,8 @@ export class MenuPreview3D {
     const width = Math.max(1, container.clientWidth);
     const height = Math.max(1, container.clientHeight);
     this.camera = new THREE.PerspectiveCamera(32, width / height, 0.1, 60);
-    this.camera.position.set(0, 15.2, 8.7);
-    this.camera.lookAt(0, -0.05, 0.05);
+    this.camera.position.set(0, 17.6, 10.1);
+    this.camera.lookAt(0, -0.05, 0.0);
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
