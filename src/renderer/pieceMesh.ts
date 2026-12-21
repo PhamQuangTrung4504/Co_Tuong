@@ -1,15 +1,16 @@
 import * as THREE from 'three';
-import type { Color, PieceType } from '../rules/types';
 import {
-  createBanqiBackTexture,
-  createPieceContactShadowTexture,
-  createPieceFaceTexture,
-  createWoodGrainTexture,
-} from './textures';
+  getBanqiBackTextureUrl,
+  getPieceFaceTextureUrl,
+  PIECE_MATERIAL_MAPS,
+  PIECE_TYPES,
+} from '../assets/game/pieceArtCatalog';
+import type { Color, PieceType } from '../rules/types';
+import { createPieceContactShadowTexture, loadPaintedTexture } from './textures';
 
-/* 0.42 radius = 0.84 diameter (84% of 1.0 grid spacing); 0.24 height shows solid wood depth */
-export const PIECE_RADIUS = 0.42;
-export const PIECE_HEIGHT = 0.24;
+/* Physical handcrafted proportions: 0.43 radius (86% spacing) x 0.265 height */
+export const PIECE_RADIUS = 0.43;
+export const PIECE_HEIGHT = 0.265;
 
 export interface PieceVisualAssets {
   bodyGeometry: THREE.LatheGeometry;
@@ -17,82 +18,118 @@ export interface PieceVisualAssets {
   shadowGeometry: THREE.PlaneGeometry;
   shadowTexture: THREE.CanvasTexture;
   rimMaterials: Record<Color, THREE.MeshStandardMaterial>;
-  faceMaterials: Record<string, THREE.MeshBasicMaterial>;
-  backMaterials: Record<Color, THREE.MeshBasicMaterial>;
+  faceMaterials: Record<string, THREE.MeshStandardMaterial>;
+  backMaterials: Record<Color, THREE.MeshStandardMaterial>;
   dispose(): void;
 }
 
-const PIECE_TYPES: ReadonlyArray<PieceType> = ['k', 'a', 'b', 'n', 'r', 'c', 'p'];
-
+/**
+ * 8-zone turned wooden Xiangqi profile:
+ * flat base -> chamfered lower foot -> subtle waist groove -> curved solid sidewall ->
+ * rounded shoulder -> carved upper lip -> tapered bevel seat cradling the inlaid ivory face.
+ */
 function createSculptedBodyGeometry(): THREE.LatheGeometry {
   const halfH = PIECE_HEIGHT / 2;
   const r = PIECE_RADIUS;
-  // Unified turned wooden cross-section: flat base, chamfered foot, gently tapered
-  // side wall, and narrow upper bevel seating a nearly flush inlaid face cap.
   const pts: THREE.Vector2[] = [
-    new THREE.Vector2(r * 0.88, -halfH),
+    new THREE.Vector2(r * 0.86, -halfH),
     new THREE.Vector2(r * 0.94, -halfH),
-    new THREE.Vector2(r * 0.99, -halfH + 0.022),
-    new THREE.Vector2(r, -halfH + 0.06),
-    new THREE.Vector2(r * 0.992, halfH - 0.05),
-    new THREE.Vector2(r * 0.968, halfH - 0.015),
-    new THREE.Vector2(r * 0.942, halfH),
-    new THREE.Vector2(r * 0.91, halfH - 0.005),
+    new THREE.Vector2(r * 0.985, -halfH + 0.032),
+    new THREE.Vector2(r * 0.968, -halfH + 0.055),
+    new THREE.Vector2(r * 1.0, -halfH + 0.095),
+    new THREE.Vector2(r * 0.998, halfH - 0.07),
+    new THREE.Vector2(r * 0.982, halfH - 0.025),
+    new THREE.Vector2(r * 0.955, halfH),
+    new THREE.Vector2(r * 0.935, halfH - 0.004),
+    new THREE.Vector2(r * 0.92, halfH - 0.014),
   ];
-  const geo = new THREE.LatheGeometry(pts, 48);
+  const geo = new THREE.LatheGeometry(pts, 64);
   geo.computeVertexNormals();
   return geo;
 }
 
-export function createPieceVisualAssets(maxAnisotropy = 8): PieceVisualAssets {
+export function createPieceVisualAssets(
+  maxAnisotropy = 8,
+  onTextureLoaded?: () => void,
+): PieceVisualAssets {
   const bodyGeometry = createSculptedBodyGeometry();
-  const capGeometry = new THREE.CircleGeometry(PIECE_RADIUS * 0.914, 48);
-  const shadowGeometry = new THREE.PlaneGeometry(PIECE_RADIUS * 2.04, PIECE_RADIUS * 2.04);
+  const capGeometry = new THREE.CircleGeometry(PIECE_RADIUS * 0.924, 64);
+  const shadowGeometry = new THREE.PlaneGeometry(PIECE_RADIUS * 2.26, PIECE_RADIUS * 2.26);
 
   const shadowTexture = createPieceContactShadowTexture();
-  const redRimTex = createWoodGrainTexture('#933f25', '#6f2c18', 256, maxAnisotropy);
-  const blackRimTex = createWoodGrainTexture('#42362f', '#2b231f', 256, maxAnisotropy);
+  const texturesToDispose: THREE.Texture[] = [shadowTexture];
+
+  const track = (
+    url: string,
+    opts: { isColor?: boolean; repeat?: boolean } = {},
+  ): THREE.Texture => {
+    const tex = loadPaintedTexture(url, maxAnisotropy, {
+      ...opts,
+      onLoaded: () => onTextureLoaded?.(),
+    });
+    texturesToDispose.push(tex);
+    return tex;
+  };
+
+  const redBodyTex = track(PIECE_MATERIAL_MAPS.bodyAlbedo.w, { isColor: true, repeat: true });
+  const blackBodyTex = track(PIECE_MATERIAL_MAPS.bodyAlbedo.b, { isColor: true, repeat: true });
+  const bodyNormal = track(PIECE_MATERIAL_MAPS.bodyNormal, { isColor: false, repeat: true });
+  const bodyRoughness = track(PIECE_MATERIAL_MAPS.bodyRoughness, { isColor: false, repeat: true });
+  const faceNormal = track(PIECE_MATERIAL_MAPS.faceNormal, { isColor: false });
+  const faceRoughness = track(PIECE_MATERIAL_MAPS.faceRoughness, { isColor: false });
 
   const rimMaterials: Record<Color, THREE.MeshStandardMaterial> = {
     w: new THREE.MeshStandardMaterial({
-      map: redRimTex,
-      roughness: 0.7,
-      metalness: 0.0,
+      map: redBodyTex,
+      normalMap: bodyNormal,
+      normalScale: new THREE.Vector2(0.55, 0.55),
+      roughnessMap: bodyRoughness,
+      roughness: 0.62,
+      metalness: 0.02,
     }),
     b: new THREE.MeshStandardMaterial({
-      map: blackRimTex,
-      roughness: 0.72,
-      metalness: 0.0,
+      map: blackBodyTex,
+      normalMap: bodyNormal,
+      normalScale: new THREE.Vector2(0.55, 0.55),
+      roughnessMap: bodyRoughness,
+      roughness: 0.64,
+      metalness: 0.02,
     }),
   };
 
-  // Unlit face materials keep Hanzi ink and ivory brightness consistent regardless of light angle
-  const faceMaterials: Record<string, THREE.MeshBasicMaterial> = {};
-  const texturesToDispose: THREE.Texture[] = [shadowTexture, redRimTex, blackRimTex];
-
+  // Studio-lit satin porcelain-ivory faces keep Hanzi sharp while showing real carved bevel depth
+  const faceMaterials: Record<string, THREE.MeshStandardMaterial> = {};
   for (const color of ['w', 'b'] as const) {
     for (const type of PIECE_TYPES) {
-      const tex = createPieceFaceTexture(color, type, maxAnisotropy);
-      texturesToDispose.push(tex);
-      faceMaterials[`${color}-${type}`] = new THREE.MeshBasicMaterial({
+      const tex = track(getPieceFaceTextureUrl(color, type), { isColor: true });
+      faceMaterials[`${color}-${type}`] = new THREE.MeshStandardMaterial({
         map: tex,
-        toneMapped: false,
+        normalMap: faceNormal,
+        normalScale: new THREE.Vector2(0.42, 0.42),
+        roughnessMap: faceRoughness,
+        roughness: 0.52,
+        metalness: 0.0,
       });
     }
   }
 
-  const redBackTex = createBanqiBackTexture('w', maxAnisotropy);
-  const blackBackTex = createBanqiBackTexture('b', maxAnisotropy);
-  texturesToDispose.push(redBackTex, blackBackTex);
+  const redBackTex = track(getBanqiBackTextureUrl('w'), { isColor: true });
+  const blackBackTex = track(getBanqiBackTextureUrl('b'), { isColor: true });
 
-  const backMaterials: Record<Color, THREE.MeshBasicMaterial> = {
-    w: new THREE.MeshBasicMaterial({
+  const backMaterials: Record<Color, THREE.MeshStandardMaterial> = {
+    w: new THREE.MeshStandardMaterial({
       map: redBackTex,
-      toneMapped: false,
+      normalMap: faceNormal,
+      normalScale: new THREE.Vector2(0.28, 0.28),
+      roughness: 0.46,
+      metalness: 0.03,
     }),
-    b: new THREE.MeshBasicMaterial({
+    b: new THREE.MeshStandardMaterial({
       map: blackBackTex,
-      toneMapped: false,
+      normalMap: faceNormal,
+      normalScale: new THREE.Vector2(0.28, 0.28),
+      roughness: 0.48,
+      metalness: 0.03,
     }),
   };
 
@@ -144,7 +181,6 @@ export function buildPieceMesh(
   const group = new THREE.Group();
   group.name = id;
 
-  // Single shadow system: pieces rely solely on the tight contactShadow plane (no double-shadow halo)
   const body = new THREE.Mesh(assets.bodyGeometry, assets.rimMaterials[color]);
   body.castShadow = false;
   body.receiveShadow = false;
@@ -157,13 +193,13 @@ export function buildPieceMesh(
 
   const topCap = new THREE.Mesh(assets.capGeometry, topMat);
   topCap.rotation.x = -Math.PI / 2;
-  topCap.position.y = PIECE_HEIGHT / 2 - 0.0045;
+  topCap.position.y = PIECE_HEIGHT / 2 - 0.0115;
   topCap.receiveShadow = false;
   group.add(topCap);
 
   const bottomCap = new THREE.Mesh(assets.capGeometry, assets.backMaterials[color]);
   bottomCap.rotation.set(Math.PI / 2, 0, Math.PI);
-  bottomCap.position.y = -PIECE_HEIGHT / 2 + 0.0045;
+  bottomCap.position.y = -PIECE_HEIGHT / 2 + 0.008;
   bottomCap.receiveShadow = false;
   group.add(bottomCap);
 

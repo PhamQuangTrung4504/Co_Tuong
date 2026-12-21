@@ -25,10 +25,10 @@ import {
   type PieceMeshHandle,
   type PieceVisualAssets,
 } from './pieceMesh';
+import { BOARD_ASSET_URLS } from '../assets/game/pieceArtCatalog';
 import {
   createBoardShadowTexture,
-  createBoardSurfaceTexture,
-  createWoodGrainTexture,
+  loadPaintedTexture,
 } from './textures';
 
 export interface RenderPieceItem {
@@ -106,9 +106,12 @@ export class BoardRenderer3D {
   private readonly effectsGroup = new THREE.Group();
 
   private readonly pieceAssets: PieceVisualAssets;
-  private readonly boardSurfaceTex: THREE.CanvasTexture;
+  private readonly boardSurfaceTex: THREE.Texture;
+  private readonly boardNormalTex: THREE.Texture;
+  private readonly boardRoughnessTex: THREE.Texture;
   private readonly boardShadowTex: THREE.CanvasTexture;
-  private readonly walnutFrameTex: THREE.CanvasTexture;
+  private readonly walnutFrameTex: THREE.Texture;
+  private readonly walnutNormalTex: THREE.Texture;
   private readonly disposableGeometries: THREE.BufferGeometry[] = [];
   private readonly disposableMaterials: THREE.Material[] = [];
 
@@ -185,24 +188,47 @@ export class BoardRenderer3D {
     this.renderer.domElement.style.height = '100%';
     this.renderer.domElement.style.touchAction = 'none';
 
-    // Balanced studio lighting calibrated for NoToneMapping (lit wood body + unlit crisp piece faces)
-    const hemi = new THREE.HemisphereLight(0xffffff, 0xc2b29a, 1.25);
+    // Controlled studio lighting revealing turned foot, sidewall bevel, and recessed ivory face
+    const hemi = new THREE.HemisphereLight(0xfff9ee, 0x8f775c, 1.15);
     this.scene.add(hemi);
 
-    this.dirLight = new THREE.DirectionalLight(0xfffaf0, 1.15);
-    this.dirLight.position.set(4.0, 14.0, 5.0);
+    this.dirLight = new THREE.DirectionalLight(0xfff6e5, 1.05);
+    this.dirLight.position.set(-4.5, 15.0, -3.5);
     this.scene.add(this.dirLight);
 
-    const fillLight = new THREE.DirectionalLight(0xf0f6f3, 0.42);
-    fillLight.position.set(-5.0, 8.0, -4.5);
+    const fillLight = new THREE.DirectionalLight(0xeef5f0, 0.48);
+    fillLight.position.set(5.5, 9.0, 6.0);
     this.scene.add(fillLight);
 
     const maxAniso = Math.min(16, this.renderer.capabilities.getMaxAnisotropy());
-    this.boardSurfaceTex = createBoardSurfaceTexture(maxAniso);
+    const markDirty = () => {
+      if (!this.destroyed) this.needsRender = true;
+    };
+    this.boardSurfaceTex = loadPaintedTexture(BOARD_ASSET_URLS.woodAlbedo, maxAniso, {
+      isColor: true,
+      onLoaded: markDirty,
+    });
+    this.boardNormalTex = loadPaintedTexture(BOARD_ASSET_URLS.woodNormal, maxAniso, {
+      isColor: false,
+      onLoaded: markDirty,
+    });
+    this.boardRoughnessTex = loadPaintedTexture(BOARD_ASSET_URLS.woodRoughness, maxAniso, {
+      isColor: false,
+      onLoaded: markDirty,
+    });
     this.boardShadowTex = createBoardShadowTexture();
-    this.walnutFrameTex = createWoodGrainTexture('#5a3922', '#3f2615', 512, maxAniso);
+    this.walnutFrameTex = loadPaintedTexture(BOARD_ASSET_URLS.walnutAlbedo, maxAniso, {
+      isColor: true,
+      repeat: true,
+      onLoaded: markDirty,
+    });
+    this.walnutNormalTex = loadPaintedTexture(BOARD_ASSET_URLS.walnutNormal, maxAniso, {
+      isColor: false,
+      repeat: true,
+      onLoaded: markDirty,
+    });
     this.boardGridMat = createBoardGridMaterial();
-    this.pieceAssets = createPieceVisualAssets(maxAniso);
+    this.pieceAssets = createPieceVisualAssets(maxAniso, markDirty);
 
     this.buildBoardPlinth();
     this.updateCameraTransform();
@@ -267,8 +293,10 @@ export class BoardRenderer3D {
     );
     const frameMat = new THREE.MeshStandardMaterial({
       map: this.walnutFrameTex,
-      roughness: 0.78,
-      metalness: 0.0,
+      normalMap: this.walnutNormalTex,
+      normalScale: new THREE.Vector2(0.45, 0.45),
+      roughness: 0.72,
+      metalness: 0.02,
     });
     const frameMesh = new THREE.Mesh(frameGeo, frameMat);
     frameMesh.position.y = -upperFrameH / 2 - 0.002;
@@ -317,11 +345,14 @@ export class BoardRenderer3D {
     this.disposableGeometries.push(frameGeo, nsRailGeo, ewRailGeo, nsTrimGeo, ewTrimGeo);
     this.disposableMaterials.push(frameMat, trimMat);
 
-    // Layer 4: Unobstructed matte light-oak wood playing surface (no raster grid)
+    // Layer 4: Painted honey-cedar playing surface with PBR normal & roughness maps
     const surfaceGeo = new THREE.PlaneGeometry(BOARD_SURFACE_W, BOARD_SURFACE_D);
     const surfaceMat = new THREE.MeshStandardMaterial({
       map: this.boardSurfaceTex,
-      roughness: 0.88,
+      normalMap: this.boardNormalTex,
+      normalScale: new THREE.Vector2(0.28, 0.28),
+      roughnessMap: this.boardRoughnessTex,
+      roughness: 0.76,
       metalness: 0.0,
     });
     this.boardPlaneMesh = new THREE.Mesh(surfaceGeo, surfaceMat);
@@ -420,14 +451,14 @@ export class BoardRenderer3D {
     const vw = window.innerWidth;
     const vh = window.innerHeight;
 
-    // Subtle device-adaptive orthographic tilt eliminates trapezoid distortion while keeping 3D side height visible
-    let tiltDeg = 6.5;
+    // Subtle device-adaptive orthographic tilt reveals 3D foot, sidewall & rim bevel clearly
+    let tiltDeg = 11.0;
     if (this.cameraAngle === 'top-down') {
       tiltDeg = 0.1;
     } else if (vw <= 640 || vh <= 520) {
-      tiltDeg = 2.0;
+      tiltDeg = 4.5;
     } else if ((vw <= 1080 && vw < vh) || vw <= 1190) {
-      tiltDeg = 4.0;
+      tiltDeg = 6.5;
     }
     this.currentTiltDeg = tiltDeg;
 
@@ -1376,8 +1407,11 @@ export class BoardRenderer3D {
     }
     this.pieceMap.clear();
     this.boardSurfaceTex.dispose();
+    this.boardNormalTex.dispose();
+    this.boardRoughnessTex.dispose();
     this.boardShadowTex.dispose();
     this.walnutFrameTex.dispose();
+    this.walnutNormalTex.dispose();
     this.boardGridMesh?.geometry.dispose();
     this.boardGridMat.dispose();
     for (const g of this.disposableGeometries) g.dispose();

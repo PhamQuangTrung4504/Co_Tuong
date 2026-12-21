@@ -32,16 +32,51 @@ function createCanvas(width: number, height: number): HTMLCanvasElement {
 }
 
 function configureCrispTexture(
-  texture: THREE.CanvasTexture,
+  texture: THREE.Texture,
   maxAnisotropy: number,
-): THREE.CanvasTexture {
-  texture.colorSpace = THREE.SRGBColorSpace;
+  isColor = true,
+): THREE.Texture {
+  texture.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   texture.minFilter = THREE.LinearMipmapLinearFilter;
   texture.magFilter = THREE.LinearFilter;
   texture.generateMipmaps = true;
   texture.anisotropy = Math.max(1, maxAnisotropy);
   texture.needsUpdate = true;
   return texture;
+}
+
+const sharedLoader = new THREE.TextureLoader();
+
+/**
+ * Loads an authored runtime texture (.webp/.png) asynchronously and resolves with
+ * crisp mipmapping/anisotropy. Returns a clean disposable texture reference immediately
+ * so materials can bind once and refresh automatically on load.
+ */
+export function loadPaintedTexture(
+  url: string,
+  maxAnisotropy: number,
+  options: { isColor?: boolean; repeat?: boolean; onLoaded?: (tex: THREE.Texture) => void } = {},
+): THREE.Texture {
+  const { isColor = true, repeat = false, onLoaded } = options;
+  const tex = sharedLoader.load(
+    url,
+    (loaded) => {
+      configureCrispTexture(loaded, maxAnisotropy, isColor);
+      if (repeat) {
+        loaded.wrapS = THREE.RepeatWrapping;
+        loaded.wrapT = THREE.RepeatWrapping;
+      }
+      onLoaded?.(loaded);
+    },
+    undefined,
+    () => undefined,
+  );
+  configureCrispTexture(tex, maxAnisotropy, isColor);
+  if (repeat) {
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+  }
+  return tex;
 }
 
 export function createWoodGrainTexture(
@@ -78,7 +113,10 @@ export function createWoodGrainTexture(
   }
   ctx.globalAlpha = 1;
 
-  const texture = configureCrispTexture(new THREE.CanvasTexture(canvas), maxAnisotropy);
+  const texture = configureCrispTexture(
+    new THREE.CanvasTexture(canvas),
+    maxAnisotropy,
+  ) as THREE.CanvasTexture;
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
   return texture;
@@ -118,10 +156,10 @@ export function createPieceContactShadowTexture(): THREE.CanvasTexture {
 
   ctx.clearRect(0, 0, size, size);
   const grad = ctx.createRadialGradient(c, c, 0, c, c, size * 0.49);
-  grad.addColorStop(0, 'rgba(20, 11, 4, 0.14)');
-  grad.addColorStop(0.82, 'rgba(20, 11, 4, 0.14)');
-  grad.addColorStop(0.92, 'rgba(20, 11, 4, 0.06)');
-  grad.addColorStop(1, 'rgba(20, 11, 4, 0)');
+  grad.addColorStop(0, 'rgba(22, 10, 3, 0.34)');
+  grad.addColorStop(0.68, 'rgba(22, 10, 3, 0.24)');
+  grad.addColorStop(0.88, 'rgba(22, 10, 3, 0.10)');
+  grad.addColorStop(1, 'rgba(22, 10, 3, 0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
 
@@ -233,7 +271,10 @@ export function createBoardSurfaceTexture(maxAnisotropy = 8): THREE.CanvasTextur
   ctx.fillText('漢 界', gx(6), riverY);
   ctx.restore();
 
-  return configureCrispTexture(new THREE.CanvasTexture(canvas), maxAnisotropy);
+  return configureCrispTexture(
+    new THREE.CanvasTexture(canvas),
+    maxAnisotropy,
+  ) as THREE.CanvasTexture;
 }
 
 /**
@@ -311,7 +352,10 @@ export function createPieceFaceTexture(
   const glyph = color === 'w' ? RED_HANZI[type] : BLACK_HANZI[type];
   drawCalibratedHanzi(ctx, glyph, cx, cy, 544, ink);
 
-  return configureCrispTexture(new THREE.CanvasTexture(canvas), maxAnisotropy);
+  return configureCrispTexture(
+    new THREE.CanvasTexture(canvas),
+    maxAnisotropy,
+  ) as THREE.CanvasTexture;
 }
 
 export function createBanqiBackTexture(color: Color, maxAnisotropy = 8): THREE.CanvasTexture {
@@ -341,5 +385,8 @@ export function createBanqiBackTexture(color: Color, maxAnisotropy = 8): THREE.C
 
   drawCalibratedHanzi(ctx, '隱', cx, cy, 376, trim);
 
-  return configureCrispTexture(new THREE.CanvasTexture(canvas), maxAnisotropy);
+  return configureCrispTexture(
+    new THREE.CanvasTexture(canvas),
+    maxAnisotropy,
+  ) as THREE.CanvasTexture;
 }

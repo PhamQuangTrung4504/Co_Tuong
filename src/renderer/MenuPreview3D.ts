@@ -13,7 +13,8 @@ import {
   PIECE_HEIGHT,
   type PieceVisualAssets,
 } from './pieceMesh';
-import { createBoardSurfaceTexture, createWoodGrainTexture } from './textures';
+import { BOARD_ASSET_URLS } from '../assets/game/pieceArtCatalog';
+import { loadPaintedTexture } from './textures';
 
 interface PreviewPieceDef {
   file: number;
@@ -62,8 +63,10 @@ export class MenuPreview3D {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly root = new THREE.Group();
   private readonly pieceAssets: PieceVisualAssets;
-  private readonly boardTex: THREE.CanvasTexture;
-  private readonly frameTex: THREE.CanvasTexture;
+  private readonly boardTex: THREE.Texture;
+  private readonly boardNormalTex: THREE.Texture;
+  private readonly frameTex: THREE.Texture;
+  private readonly frameNormalTex: THREE.Texture;
   private readonly gridMat: THREE.MeshBasicMaterial;
   private readonly shadowMats: THREE.MeshBasicMaterial[] = [];
   private readonly geos: THREE.BufferGeometry[] = [];
@@ -95,22 +98,41 @@ export class MenuPreview3D {
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
 
-    const hemi = new THREE.HemisphereLight(0xffffff, 0xc2b29a, 1.25);
+    const hemi = new THREE.HemisphereLight(0xfff9ee, 0x8f775c, 1.15);
     this.scene.add(hemi);
 
-    const key = new THREE.DirectionalLight(0xfffaf0, 1.15);
-    key.position.set(4.0, 14.0, 5.0);
+    const key = new THREE.DirectionalLight(0xfff6e5, 1.05);
+    key.position.set(-4.5, 15.0, -3.5);
     this.scene.add(key);
 
-    const fill = new THREE.DirectionalLight(0xf0f6f3, 0.42);
-    fill.position.set(-5.0, 8.0, -4.5);
+    const fill = new THREE.DirectionalLight(0xeef5f0, 0.48);
+    fill.position.set(5.5, 9.0, 6.0);
     this.scene.add(fill);
 
     const maxAniso = Math.min(16, this.renderer.capabilities.getMaxAnisotropy());
-    this.boardTex = createBoardSurfaceTexture(maxAniso);
-    this.frameTex = createWoodGrainTexture('#613e25', '#472c19', 256, maxAniso);
+    const reRender = () => {
+      if (!this.destroyed) this.renderer.render(this.scene, this.camera);
+    };
+    this.boardTex = loadPaintedTexture(BOARD_ASSET_URLS.woodAlbedo, maxAniso, {
+      isColor: true,
+      onLoaded: reRender,
+    });
+    this.boardNormalTex = loadPaintedTexture(BOARD_ASSET_URLS.woodNormal, maxAniso, {
+      isColor: false,
+      onLoaded: reRender,
+    });
+    this.frameTex = loadPaintedTexture(BOARD_ASSET_URLS.walnutAlbedo, maxAniso, {
+      isColor: true,
+      repeat: true,
+      onLoaded: reRender,
+    });
+    this.frameNormalTex = loadPaintedTexture(BOARD_ASSET_URLS.walnutNormal, maxAniso, {
+      isColor: false,
+      repeat: true,
+      onLoaded: reRender,
+    });
     this.gridMat = createBoardGridMaterial();
-    this.pieceAssets = createPieceVisualAssets(maxAniso);
+    this.pieceAssets = createPieceVisualAssets(maxAniso, reRender);
 
     const baseGeo = new THREE.BoxGeometry(BOARD_SURFACE_W + 0.64, 0.13, BOARD_SURFACE_D + 0.64);
     const baseMat = new THREE.MeshStandardMaterial({ color: 0x3b2516, roughness: 0.82, metalness: 0.0 });
@@ -121,8 +143,10 @@ export class MenuPreview3D {
     const frameGeo = new THREE.BoxGeometry(BOARD_SURFACE_W + 0.48, 0.29, BOARD_SURFACE_D + 0.48);
     const frameMat = new THREE.MeshStandardMaterial({
       map: this.frameTex,
-      roughness: 0.78,
-      metalness: 0.0,
+      normalMap: this.frameNormalTex,
+      normalScale: new THREE.Vector2(0.45, 0.45),
+      roughness: 0.72,
+      metalness: 0.02,
     });
     const frame = new THREE.Mesh(frameGeo, frameMat);
     frame.position.y = -0.15;
@@ -146,7 +170,9 @@ export class MenuPreview3D {
     const boardGeo = new THREE.PlaneGeometry(BOARD_SURFACE_W, BOARD_SURFACE_D);
     const boardMat = new THREE.MeshStandardMaterial({
       map: this.boardTex,
-      roughness: 0.88,
+      normalMap: this.boardNormalTex,
+      normalScale: new THREE.Vector2(0.28, 0.28),
+      roughness: 0.76,
       metalness: 0.0,
     });
     const board = new THREE.Mesh(boardGeo, boardMat);
@@ -225,7 +251,9 @@ export class MenuPreview3D {
     this.pieceAssets.dispose();
     for (const m of this.shadowMats) m.dispose();
     this.boardTex.dispose();
+    this.boardNormalTex.dispose();
     this.frameTex.dispose();
+    this.frameNormalTex.dispose();
     this.gridMat.dispose();
     for (const g of this.geos) g.dispose();
     for (const m of this.mats) m.dispose();
