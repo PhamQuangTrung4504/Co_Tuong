@@ -15,7 +15,7 @@
   max-width: 840px;
   height: min(86dvh, 660px);
   background: var(--surface-paper);
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  border: 1px solid var(--bronze-strong);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-modal);
   display: flex;
@@ -40,8 +40,8 @@
   align-items: center;
   justify-content: space-between;
   padding: 0.82rem 1.18rem;
-  background: #1c3832;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: #23180f;
+  border-bottom: 1px solid rgba(218, 178, 114, 0.25);
 }
 
 .headerTitle {

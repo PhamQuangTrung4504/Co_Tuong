@@ -3,9 +3,9 @@
   flex-direction: column;
   flex: 1;
   min-height: 110px;
-  border: 1px solid var(--border-subtle);
+  border: 1px solid rgba(218, 178, 114, 0.22);
   border-radius: var(--radius-sm);
-  background: #fdfbf7;
+  background: rgba(16, 10, 6, 0.56);
   overflow: hidden;
 }
 
@@ -13,27 +13,29 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0.48rem 0.72rem;
-  background: var(--surface-parchment);
-  border-bottom: 1px solid var(--border-subtle);
-  font-size: 0.82rem;
+  padding: 0.48rem 0.7rem;
+  background: rgba(42, 29, 18, 0.78);
+  border-bottom: 1px solid rgba(218, 178, 114, 0.18);
+  font-size: 0.8rem;
   font-weight: 700;
-  color: var(--text-ink);
+  color: var(--text-on-dark);
 }
 
 .count {
-  font-weight: 600;
-  color: var(--accent-jade);
-  background: var(--accent-jade-soft);
-  padding: 0.1rem 0.5rem;
+  font-weight: 700;
+  color: #f3dfb8;
+  background: rgba(218, 178, 114, 0.16);
+  border: 1px solid rgba(218, 178, 114, 0.28);
+  padding: 0.08rem 0.48rem;
   border-radius: 999px;
-  font-size: 0.75rem;
+  font-size: 0.72rem;
+  font-family: var(--font-mono);
 }
 
 .headerRight {
   display: inline-flex;
   align-items: center;
-  gap: 0.42rem;
+  gap: 0.4rem;
 }
 
 .closeMobile {
@@ -42,13 +44,13 @@
   border: none;
   padding: 0.22rem;
   border-radius: 6px;
-  color: var(--text-secondary);
+  color: var(--text-on-dark-muted);
   align-items: center;
   justify-content: center;
 }
 
 .closeMobile:hover {
-  background: rgba(0, 0, 0, 0.06);
+  background: rgba(255, 240, 212, 0.1);
 }
 
 @media (max-width: 900px), (max-width: 1080px) and (orientation: portrait), (max-height: 520px) and (orientation: landscape) {
@@ -60,7 +62,7 @@
 .scrollArea {
   flex: 1;
   overflow-y: auto;
-  padding: 0.25rem 0.35rem;
+  padding: 0.25rem 0.34rem;
 }
 
 .scrollArea::-webkit-scrollbar {
@@ -68,59 +70,61 @@
 }
 
 .scrollArea::-webkit-scrollbar-thumb {
-  background: rgba(83, 96, 91, 0.3);
+  background: rgba(218, 178, 114, 0.28);
   border-radius: 999px;
 }
 
 .empty {
   padding: 1.4rem 0.6rem;
   text-align: center;
-  color: var(--text-muted);
-  font-size: 0.84rem;
+  color: rgba(218, 200, 168, 0.56);
+  font-size: 0.82rem;
+  font-style: italic;
 }
 
 .table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.86rem;
+  font-size: 0.84rem;
 }
 
 .row:nth-child(even) {
-  background: rgba(233, 224, 204, 0.32);
+  background: rgba(218, 178, 114, 0.055);
 }
 
 .num {
-  width: 2.1rem;
-  padding: 0.28rem 0.36rem;
-  color: var(--text-muted);
+  width: 2.05rem;
+  padding: 0.28rem 0.34rem;
+  color: rgba(203, 183, 150, 0.68);
   font-family: var(--font-mono);
-  font-size: 0.76rem;
+  font-size: 0.74rem;
   text-align: right;
 }
 
 .cell {
-  padding: 0.24rem 0.34rem;
+  padding: 0.26rem 0.32rem;
   font-weight: 600;
 }
 
 .redMove {
-  color: var(--accent-vermilion);
+  color: #f38873;
 }
 
 .blackMove {
-  color: var(--text-ink);
+  color: #f2e8d4;
 }
 
 .checkMove {
-  color: var(--accent-vermilion);
+  color: #ff9c86;
   font-weight: 700;
   text-decoration: underline;
-  text-decoration-color: rgba(184, 48, 37, 0.45);
+  text-decoration-color: rgba(243, 136, 115, 0.55);
 }
 
 .latestMove {
   display: inline-block;
   padding: 0.06rem 0.36rem;
   border-radius: 4px;
-  background: rgba(36, 115, 87, 0.13);
+  background: rgba(88, 201, 148, 0.2);
+  border: 1px solid rgba(88, 201, 148, 0.34);
 }

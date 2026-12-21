@@ -1,4 +1,4 @@
-/* Matte, tactile board-game controls — subtle depth, clean borders, no glossy/plastic gloss */
+/* Carved matte board-game buttons — restrained depth, bronze hairlines, tactile feedback */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -9,10 +9,10 @@
   font-size: 0.875rem;
   line-height: 1.2;
   min-height: 38px;
-  padding: 0.48rem 0.86rem;
+  padding: 0.46rem 0.84rem;
   border-radius: var(--radius-sm);
   border: 1px solid transparent;
-  box-shadow: var(--shadow-subtle);
+  box-shadow: var(--shadow-subtle), inset 0 1px 0 rgba(255, 244, 222, 0.1);
   user-select: none;
   transition:
     background-color var(--dur-fast) var(--ease-out),
@@ -22,7 +22,7 @@
 }
 
 .btn:hover:not(:disabled) {
-  filter: brightness(0.97);
+  filter: brightness(1.06);
 }
 
 .btn:active:not(:disabled) {
@@ -30,7 +30,7 @@
 }
 
 .btn:disabled {
-  opacity: 0.45;
+  opacity: 0.42;
   cursor: not-allowed;
   box-shadow: none;
 }
@@ -38,7 +38,7 @@
 .sm {
   min-height: 34px;
   font-size: 0.8125rem;
-  padding: 0.36rem 0.68rem;
+  padding: 0.34rem 0.66rem;
 }
 
 .lg {
@@ -50,69 +50,70 @@
 }
 
 .primary {
-  background: var(--accent-jade);
-  border-color: #1b5a44;
-  color: #fbfaf6;
+  background: #236e52;
+  border-color: rgba(154, 214, 186, 0.36);
+  color: #f8f5ec;
 }
 
 .primary:hover:not(:disabled) {
-  background: var(--accent-jade-hover);
+  background: #1b5941;
   filter: none;
 }
 
-/* Warm natural cedar primary for traditional Xiangqi highlight */
 .gold {
-  background: #9f6024;
-  border-color: #7d4919;
-  color: #fffdf8;
+  background: #9c5c22;
+  border-color: rgba(240, 204, 142, 0.42);
+  color: #fff9ee;
 }
 
 .gold:hover:not(:disabled) {
-  background: #88501c;
+  background: #844c1a;
   filter: none;
 }
 
 .secondary {
-  background: var(--surface-card);
-  border-color: var(--border-medium);
-  color: var(--text-ink);
+  background: rgba(54, 38, 25, 0.9);
+  border-color: rgba(218, 178, 114, 0.28);
+  color: #f3e8d0;
 }
 
 .secondary:hover:not(:disabled) {
-  background: var(--surface-muted);
+  background: rgba(68, 48, 32, 0.95);
+  border-color: rgba(226, 188, 122, 0.46);
   filter: none;
 }
 
 .teal {
-  background: rgba(25, 53, 47, 0.88);
-  border-color: var(--border-on-dark);
+  background: rgba(26, 18, 12, 0.84);
+  border-color: var(--bronze-line);
   color: var(--text-on-dark);
 }
 
 .teal:hover:not(:disabled) {
-  background: rgba(34, 70, 62, 0.96);
+  background: rgba(42, 29, 19, 0.94);
+  border-color: var(--bronze-strong);
   filter: none;
 }
 
 .danger {
-  background: var(--accent-vermilion);
-  border-color: #8b2017;
+  background: #a82c22;
+  border-color: rgba(244, 176, 166, 0.35);
   color: #fffaf8;
 }
 
 .danger:hover:not(:disabled) {
-  background: var(--accent-vermilion-hover);
+  background: #8d2219;
   filter: none;
 }
 
 .dangerSoft {
-  background: var(--accent-vermilion-soft);
-  border-color: rgba(184, 48, 37, 0.35);
-  color: #8e2118;
+  background: rgba(132, 34, 26, 0.28);
+  border-color: rgba(214, 102, 86, 0.44);
+  color: #f9d6cf;
 }
 
 .dangerSoft:hover:not(:disabled) {
-  background: #f5d3ce;
+  background: rgba(154, 40, 30, 0.44);
   filter: none;
 }
 

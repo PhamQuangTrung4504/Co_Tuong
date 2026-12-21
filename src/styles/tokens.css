@@ -1,41 +1,47 @@
 :root {
-  /* Serene Natural Courtyard Backdrop (Deep Bamboo Moss -> Night Jade) */
+  /* Sunlit Courtyard Backdrop Fallbacks */
   --bg-courtyard-top: #1d3c34;
   --bg-courtyard-mid: #162e29;
   --bg-courtyard-deep: #10221e;
 
-  /* Matte Natural Parchment & Stone Surfaces */
-  --surface-paper: #f8f4ea;
-  --surface-parchment: #f3ecdd;
-  --surface-muted: #e9e0cc;
-  --surface-card: #fbf8f1;
-  --surface-dark-hud: rgba(18, 38, 34, 0.88);
+  /* Handcrafted Dark-Walnut Lacquer HUD & Warm Parchment Surfaces */
+  --surface-paper: #f6eedc;
+  --surface-parchment: #ece0c7;
+  --surface-muted: #dfd0b2;
+  --surface-card: #fbf5e8;
+  --surface-wood-hud: rgba(28, 19, 12, 0.86);
+  --surface-wood-elevated: rgba(42, 29, 19, 0.92);
+  --surface-wood-recess: rgba(16, 10, 6, 0.62);
+  --surface-dark-hud: rgba(24, 16, 10, 0.9);
 
-  /* Natural Oak & Espresso Palette */
-  --wood-oak: #ddb771;
+  /* Natural Honey-Cedar, Walnut & Bronze Palette */
+  --wood-oak: #d9a95f;
   --wood-walnut: #583822;
-  --wood-espresso: #221206;
+  --wood-espresso: #281306;
+  --bronze-line: rgba(218, 178, 114, 0.34);
+  --bronze-strong: rgba(226, 188, 122, 0.56);
+  --bronze-soft: rgba(218, 178, 114, 0.16);
 
   /* Controlled Natural Accents */
-  --accent-jade: #247357;
-  --accent-jade-hover: #1c5c45;
-  --accent-jade-soft: #e2f0ea;
-  --accent-vermilion: #b83025;
-  --accent-vermilion-hover: #96251b;
-  --accent-vermilion-soft: #fae6e3;
-  --accent-amber: #b87314;
-  --accent-amber-soft: #fbf0da;
+  --accent-jade: #236e52;
+  --accent-jade-hover: #1b5941;
+  --accent-jade-soft: #e0efe8;
+  --accent-vermilion: #a82c22;
+  --accent-vermilion-hover: #8d2219;
+  --accent-vermilion-soft: #f8e2de;
+  --accent-amber: #c07b1c;
+  --accent-amber-soft: #f7ead1;
 
   /* Ink & Borders */
-  --text-ink: #1f2a27;
-  --text-secondary: #53605b;
-  --text-muted: #6c7873;
-  --text-on-dark: #f4efe2;
-  --text-on-dark-muted: #bdd0c9;
+  --text-ink: #1f1c18;
+  --text-secondary: #53483b;
+  --text-muted: #706250;
+  --text-on-dark: #f7eedb;
+  --text-on-dark-muted: #cbb796;
 
-  --border-subtle: rgba(45, 56, 48, 0.14);
-  --border-medium: rgba(45, 56, 48, 0.24);
-  --border-on-dark: rgba(244, 239, 226, 0.16);
+  --border-subtle: rgba(48, 34, 20, 0.15);
+  --border-medium: rgba(48, 34, 20, 0.28);
+  --border-on-dark: rgba(222, 184, 120, 0.28);
 
   /* Typography */
   --font-display: 'Be Vietnam Pro', system-ui, -apple-system, 'Segoe UI', sans-serif;
@@ -43,14 +49,14 @@
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --font-hanzi: 'Noto Serif SC Xiangqi', 'Noto Serif SC', 'KaiTi', 'STKaiti', serif;
 
-  /* Clean Matte Geometry & Natural Shadows */
+  /* Clean Carved Geometry & Controlled Shadows */
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 14px;
 
-  --shadow-subtle: 0 1px 3px rgba(10, 22, 19, 0.12);
-  --shadow-card: 0 6px 20px rgba(8, 20, 17, 0.22);
-  --shadow-modal: 0 18px 44px rgba(6, 16, 14, 0.42);
+  --shadow-subtle: 0 1px 3px rgba(10, 6, 3, 0.24);
+  --shadow-card: 0 8px 24px rgba(10, 6, 3, 0.36), inset 0 1px 0 rgba(255, 238, 204, 0.08);
+  --shadow-modal: 0 20px 50px rgba(6, 4, 2, 0.56);
 
   /* Motion */
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);

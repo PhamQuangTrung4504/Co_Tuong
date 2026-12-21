@@ -12,10 +12,12 @@
   z-index: 1;
   width: 100%;
   max-width: 700px;
-  background: var(--surface-paper);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(28, 19, 12, 0.9);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--bronze-line);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-modal);
+  color: var(--text-on-dark);
   padding: 1.3rem 1.55rem 1.5rem;
   display: flex;
   flex-direction: column;
@@ -58,13 +60,13 @@
   font-family: var(--font-display);
   font-size: clamp(1.32rem, 2.2vw, 1.55rem);
   font-weight: 800;
-  color: var(--text-ink);
+  color: #fff5e2;
   line-height: 1.2;
 }
 
 .subtitle {
   margin: 0;
-  color: var(--text-secondary);
+  color: var(--text-on-dark-muted);
   font-size: 0.9rem;
 }
 
@@ -85,13 +87,13 @@
 .sectionLabel {
   font-size: 0.86rem;
   font-weight: 700;
-  color: var(--text-ink);
+  color: #f5e9cf;
 }
 
 .diffHint {
   font-size: 0.8rem;
   font-weight: 600;
-  color: var(--accent-jade);
+  color: #7ee0ae;
 }
 
 .sideGrid {
@@ -106,8 +108,9 @@
   gap: 0.78rem;
   padding: 0.65rem 0.88rem;
   border-radius: var(--radius-md);
-  border: 1.5px solid var(--border-medium);
-  background: var(--surface-card);
+  border: 1.5px solid rgba(218, 178, 114, 0.24);
+  background: rgba(16, 10, 6, 0.56);
+  color: var(--text-on-dark);
   text-align: left;
   box-shadow: var(--shadow-subtle);
   transition:
@@ -116,7 +119,7 @@
 }
 
 .sideOption:hover {
-  background: var(--surface-parchment);
+  background: rgba(46, 32, 20, 0.78);
 }
 
 .sideMeta {
@@ -128,49 +131,31 @@
 .sideMeta strong {
   font-size: 0.94rem;
   font-weight: 700;
-  color: var(--text-ink);
+  color: #f9f0dc;
 }
 
 .sideMeta small {
   font-size: 0.78rem;
-  color: var(--text-secondary);
+  color: var(--text-on-dark-muted);
 }
 
 .sideActiveRed {
-  border-color: var(--accent-vermilion);
-  background: #fff7f5;
-  box-shadow: 0 0 0 1px rgba(184, 48, 37, 0.25);
+  border-color: rgba(232, 106, 86, 0.8);
+  background: rgba(112, 34, 24, 0.36);
 }
 
 .sideActiveBlack {
-  border-color: var(--accent-jade);
-  background: #f3faf7;
-  box-shadow: 0 0 0 1px rgba(36, 115, 87, 0.25);
+  border-color: rgba(102, 198, 152, 0.8);
+  background: rgba(26, 74, 56, 0.38);
 }
 
-.pieceSampleRed,
-.pieceSampleBlack {
-  width: 2.45rem;
-  height: 2.45rem;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  font-family: var(--font-hanzi);
-  font-size: 1.28rem;
-  font-weight: 700;
-  background: #fcf7ea;
-  box-shadow: var(--shadow-subtle);
+.pieceSampleSprite {
+  width: 2.95rem;
+  height: 2.95rem;
+  object-fit: contain;
+  display: block;
   flex-shrink: 0;
-}
-
-.pieceSampleRed {
-  color: var(--accent-vermilion);
-  border: 2px solid var(--accent-vermilion);
-}
-
-.pieceSampleBlack {
-  color: var(--text-ink);
-  border: 2px solid var(--text-ink);
+  filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.45));
 }
 
 .pillGroup {
@@ -183,9 +168,9 @@
   min-height: 40px;
   padding: 0.45rem 0.35rem;
   border-radius: var(--radius-sm);
-  border: 1px solid var(--border-medium);
-  background: var(--surface-card);
-  color: var(--text-ink);
+  border: 1px solid rgba(218, 178, 114, 0.24);
+  background: rgba(16, 10, 6, 0.56);
+  color: #efe2c8;
   font-size: 0.84rem;
   font-weight: 600;
   text-align: center;
@@ -196,17 +181,17 @@
 }
 
 .choicePill:hover {
-  background: var(--surface-muted);
+  background: rgba(54, 38, 24, 0.85);
 }
 
 .choicePillActive {
-  background: var(--accent-jade);
-  border-color: #1b5a44;
+  background: #236e52;
+  border-color: rgba(146, 224, 186, 0.55);
   color: #ffffff;
 }
 
 .choicePillActive:hover {
-  background: var(--accent-jade-hover);
+  background: #1b5941;
 }
 
 .timeGrid {
@@ -219,9 +204,9 @@
   min-height: 42px;
   padding: 0.52rem 0.75rem;
   border-radius: var(--radius-sm);
-  border: 1px solid var(--border-medium);
-  background: var(--surface-card);
-  color: var(--text-ink);
+  border: 1px solid rgba(218, 178, 114, 0.24);
+  background: rgba(16, 10, 6, 0.56);
+  color: #efe2c8;
   font-size: 0.85rem;
   text-align: left;
   box-shadow: var(--shadow-subtle);
@@ -235,13 +220,13 @@
 }
 
 .timeCard:hover {
-  background: var(--surface-muted);
+  background: rgba(54, 38, 24, 0.85);
 }
 
 .timeCardActive {
-  background: var(--accent-jade-soft);
-  border-color: var(--accent-jade);
-  color: #144432;
+  background: rgba(35, 110, 82, 0.34);
+  border-color: rgba(110, 206, 158, 0.72);
+  color: #f4fdf8;
 }
 
 .timeCardActive strong {
@@ -254,8 +239,8 @@
   gap: 0.5rem;
   padding: 0.72rem 0.9rem;
   border-radius: var(--radius-md);
-  background: var(--surface-parchment);
-  border: 1px solid var(--border-subtle);
+  background: rgba(16, 10, 6, 0.5);
+  border: 1px solid rgba(218, 178, 114, 0.2);
 }
 
 .toggleRow {
@@ -265,7 +250,7 @@
   gap: 0.75rem;
   font-size: 0.88rem;
   font-weight: 600;
-  color: var(--text-ink);
+  color: #f2e5cb;
   cursor: pointer;
 }
 

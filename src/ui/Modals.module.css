@@ -15,7 +15,7 @@
   max-width: 460px;
   max-height: 90dvh;
   background: var(--surface-paper);
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  border: 1px solid var(--bronze-strong);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-modal);
   overflow: hidden;
@@ -44,8 +44,8 @@
   align-items: center;
   gap: 0.52rem;
   padding: 0.78rem 1.15rem;
-  background: #1c3832;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: #23180f;
+  border-bottom: 1px solid rgba(218, 178, 114, 0.25);
   color: var(--text-on-dark);
 }
 
