@@ -340,10 +340,19 @@ export function GameScreen() {
             </div>
             <div className={styles.meta}>
               <div className={styles.nameRow}>
-                <span className={styles.playerName}>
+                <span
+                  className={styles.playerName}
+                  title={`AI Kỳ Đạo · ${DIFFICULTY_LEVELS[difficulty].label}`}
+                >
                   AI Kỳ Đạo · {DIFFICULTY_LEVELS[difficulty].label}
                 </span>
-                <span className={styles.engineBadge} data-testid="engine-badge">
+              </div>
+              <div className={styles.badgeRow}>
+                <span
+                  className={styles.engineBadge}
+                  data-testid="engine-badge"
+                  title={engineStatus.label}
+                >
                   {engineStatus.label}
                 </span>
               </div>
@@ -351,7 +360,7 @@ export function GameScreen() {
                 {aiThinking ? (
                   <span className={styles.thinkingBadge} data-testid="ai-thinking">
                     <span className={styles.pulseDot} aria-hidden="true" />
-                    <span>Đang tính…</span>
+                    <span className={styles.badgeText}>Đang tính…</span>
                   </span>
                 ) : engineStatus.tier === 'pikafish-loading' &&
                   engineStatus.netProgress !== null ? (

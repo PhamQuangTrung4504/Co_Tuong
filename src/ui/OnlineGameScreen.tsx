@@ -479,7 +479,7 @@ export function OnlineGameScreen() {
                 ) : isOpponentTurn ? (
                   <span className={styles.thinkingBadge}>
                     <span className={styles.pulseDot} aria-hidden="true" />
-                    <span>Đang chờ đối thủ đi…</span>
+                    <span className={styles.badgeText}>Đang chờ đối thủ đi…</span>
                   </span>
                 ) : (
                   <span className={styles.statusIdle}>

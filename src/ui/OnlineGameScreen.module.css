@@ -351,6 +351,12 @@
 }
 
 @media (max-width: 900px), (max-width: 1080px) and (orientation: portrait) {
+  .roomBadge {
+    font-size: 0.66rem;
+    padding: 0.08rem 0.38rem;
+    line-height: 1.2;
+  }
+
   .kickQuickBtn,
   .desktopTabBar,
   .desktopOnlyTab {
