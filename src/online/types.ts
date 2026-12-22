@@ -51,9 +51,9 @@ export interface ChatDoc {
   messages: ChatMessage[];
 }
 
-export const HEARTBEAT_INTERVAL_MS = 20_000;
-export const HIDDEN_GRACE_MS = 15_000;
-export const STALE_SEEN_MS = 45_000;
+export const HEARTBEAT_INTERVAL_MS = 30_000;
+export const PEER_AWAY_TIMEOUT_MS = 180_000;
+export const STALE_SEEN_MS = 180_000;
 export const REMATCH_TIMEOUT_MS = 60_000;
 export const CHAT_MAX_MESSAGES = 50;
 export const CHAT_MAX_LENGTH = 200;
@@ -407,7 +407,7 @@ export function isRoomJoinable(
     return {
       ok: false,
       code: 'stale',
-      message: 'Chủ phòng đã rời phòng hoặc mất kết nối — link không còn hiệu lực.',
+      message: 'Phòng đã đóng hoặc chủ phòng đã rời đi quá lâu.',
     };
   }
   if (
@@ -424,18 +424,72 @@ export function isRoomJoinable(
   return { ok: true };
 }
 
-export function isPeerTimedOut(
-  lastSeenAt: number | null | undefined,
-  hiddenAt: number | null | undefined,
-  nowMs: number,
-): { timedOut: boolean; reason: 'hidden' | 'stale' | null } {
-  if (typeof hiddenAt === 'number' && nowMs - hiddenAt > HIDDEN_GRACE_MS) {
-    return { timedOut: true, reason: 'hidden' };
+export interface LocalPeerTracker {
+  lastSeenRemote: number | null;
+  lastActivityLocalMs: number;
+  hiddenSinceLocalMs: number | null;
+}
+
+export function createLocalPeerTracker(
+  peerLastSeenRemote: number | null | undefined,
+  peerHiddenRemote: number | null | undefined,
+  nowLocalMs: number,
+): LocalPeerTracker {
+  const seen = typeof peerLastSeenRemote === 'number' ? peerLastSeenRemote : null;
+  const hidden = typeof peerHiddenRemote === 'number';
+  return {
+    lastSeenRemote: seen,
+    lastActivityLocalMs: nowLocalMs,
+    hiddenSinceLocalMs: hidden ? nowLocalMs : null,
+  };
+}
+
+/**
+ * Updates peer presence using ONLY the local monotonic/wall clock so ±60s
+ * clock skew between two devices can never falsely flag a player as away.
+ */
+export function updateLocalPeerTracker(
+  tracker: LocalPeerTracker,
+  peerLastSeenRemote: number | null | undefined,
+  peerHiddenRemote: number | null | undefined,
+  nowLocalMs: number,
+  hasNewActivity = false,
+): LocalPeerTracker {
+  const seen = typeof peerLastSeenRemote === 'number' ? peerLastSeenRemote : null;
+  const hidden = typeof peerHiddenRemote === 'number';
+  const seenChanged = seen !== null && seen !== tracker.lastSeenRemote;
+  const returnedVisible = tracker.hiddenSinceLocalMs !== null && !hidden;
+
+  return {
+    lastSeenRemote: seenChanged ? seen : tracker.lastSeenRemote,
+    lastActivityLocalMs:
+      seenChanged || returnedVisible || hasNewActivity
+        ? nowLocalMs
+        : tracker.lastActivityLocalMs,
+    hiddenSinceLocalMs: hidden
+      ? (tracker.hiddenSinceLocalMs ?? nowLocalMs)
+      : null,
+  };
+}
+
+export function checkLocalPeerAway(
+  tracker: LocalPeerTracker,
+  nowLocalMs: number,
+  timeoutMs = PEER_AWAY_TIMEOUT_MS,
+): { away: boolean; reason: 'hidden' | 'stale' | null } {
+  if (
+    tracker.hiddenSinceLocalMs !== null &&
+    nowLocalMs - tracker.hiddenSinceLocalMs > timeoutMs
+  ) {
+    return { away: true, reason: 'hidden' };
   }
-  if (typeof lastSeenAt === 'number' && nowMs - lastSeenAt > STALE_SEEN_MS) {
-    return { timedOut: true, reason: 'stale' };
+  if (
+    tracker.hiddenSinceLocalMs === null &&
+    nowLocalMs - tracker.lastActivityLocalMs > timeoutMs
+  ) {
+    return { away: true, reason: 'stale' };
   }
-  return { timedOut: false, reason: null };
+  return { away: false, reason: null };
 }
 
 export function appendChatMessage(

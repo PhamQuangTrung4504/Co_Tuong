@@ -6,21 +6,23 @@ import {
   buildLastMovePayload,
   CHAT_MAX_LENGTH,
   CHAT_MAX_MESSAGES,
+  checkLocalPeerAway,
   computeCapturedFromFen,
   computeLiveOnlineClock,
   computeRematchRemainingSec,
   computeRematchState,
+  createLocalPeerTracker,
   formatMatchResultReason,
   generateRoomCode,
-  HIDDEN_GRACE_MS,
-  isPeerTimedOut,
   isRoomJoinable,
   mapXiangqiStatusToMatchResult,
   normalizeRoomCode,
   onlineColorToRuleColor,
+  PEER_AWAY_TIMEOUT_MS,
   ROOM_CODE_ALPHABET,
   ruleColorToOnlineColor,
   STALE_SEEN_MS,
+  updateLocalPeerTracker,
   type ChatMessage,
   type MatchDoc,
   type RoomDoc,
@@ -180,6 +182,14 @@ describe('online helpers', () => {
     expect(
       isRoomJoinable({ ...baseRoom, hostLastSeenAt: now - STALE_SEEN_MS - 1 }, 'guest-1', now),
     ).toMatchObject({ ok: false, code: 'stale' });
+    // Joining within 180s MUST succeed even when host briefly switched tabs (hostHiddenAt !== null)
+    expect(
+      isRoomJoinable(
+        { ...baseRoom, hostLastSeenAt: now - 120_000, hostHiddenAt: now - 40_000 },
+        'guest-1',
+        now,
+      ),
+    ).toEqual({ ok: true });
     expect(
       isRoomJoinable({ ...baseRoom, guestUid: 'guest-other', status: 'playing' }, 'guest-1', now),
     ).toMatchObject({ ok: false, code: 'full' });
@@ -189,19 +199,40 @@ describe('online helpers', () => {
     ).toEqual({ ok: true });
   });
 
-  it('detects peer disconnect timeouts accurately with grace period', () => {
-    const now = 200_000;
-    expect(isPeerTimedOut(now - 10_000, null, now)).toEqual({ timedOut: false, reason: null });
-    expect(isPeerTimedOut(now - 10_000, now - (HIDDEN_GRACE_MS - 1000), now)).toEqual({
-      timedOut: false,
+  it('tracks peer away locally without failing on ±60s device clock skew', () => {
+    const localStart = 1_000_000;
+    // Simulate remote clock skewed -60s behind local clock
+    const remoteClockBehind = localStart - 60_000;
+    let tracker = createLocalPeerTracker(remoteClockBehind, null, localStart);
+    expect(checkLocalPeerAway(tracker, localStart + 5_000)).toEqual({
+      away: false,
       reason: null,
     });
-    expect(isPeerTimedOut(now - 10_000, now - (HIDDEN_GRACE_MS + 100), now)).toEqual({
-      timedOut: true,
+
+    // Simulate remote clock skewed +60s ahead of local clock and briefly switching tab
+    const remoteClockAhead = localStart + 60_000;
+    tracker = updateLocalPeerTracker(tracker, remoteClockAhead, remoteClockAhead, localStart + 30_000);
+    expect(checkLocalPeerAway(tracker, localStart + 120_000)).toEqual({
+      away: false,
+      reason: null,
+    });
+
+    // Hidden continuously beyond 180s locally triggers away ('hidden')
+    expect(checkLocalPeerAway(tracker, localStart + 30_000 + PEER_AWAY_TIMEOUT_MS + 1)).toEqual({
+      away: true,
       reason: 'hidden',
     });
-    expect(isPeerTimedOut(now - (STALE_SEEN_MS + 100), null, now)).toEqual({
-      timedOut: true,
+
+    // Returning to visible resets hiddenSince and refreshes activity timer
+    tracker = updateLocalPeerTracker(tracker, remoteClockAhead + 185_000, null, localStart + 215_000);
+    expect(checkLocalPeerAway(tracker, localStart + 216_000)).toEqual({
+      away: false,
+      reason: null,
+    });
+
+    // No heartbeat/activity change while visible for >180s triggers away ('stale')
+    expect(checkLocalPeerAway(tracker, localStart + 215_000 + PEER_AWAY_TIMEOUT_MS + 1)).toEqual({
+      away: true,
       reason: 'stale',
     });
   });

@@ -128,6 +128,8 @@ export function OnlineGameScreen() {
   const lastChatSentAt = useOnlineStore((s) => s.lastChatSentAt);
   const peerDisconnected = useOnlineStore((s) => s.peerDisconnected);
   const peerDisconnectReason = useOnlineStore((s) => s.peerDisconnectReason);
+  const peerTabHidden = useOnlineStore((s) => s.peerTabHidden);
+  const hostAwayBannerVisible = useOnlineStore((s) => s.hostAwayBannerVisible);
 
   const attachRenderer = useOnlineStore((s) => s.attachRenderer);
   const syncRendererSettings = useOnlineStore((s) => s.syncRendererSettings);
@@ -149,6 +151,7 @@ export function OnlineGameScreen() {
   const declineRematchAction = useOnlineStore((s) => s.declineRematchAction);
   const kickCurrentGuest = useOnlineStore((s) => s.kickCurrentGuest);
   const resolveDisconnectedGuest = useOnlineStore((s) => s.resolveDisconnectedGuest);
+  const continueWaitingForHost = useOnlineStore((s) => s.continueWaitingForHost);
   const leaveMatch = useOnlineStore((s) => s.leaveMatch);
 
   useEffect(() => {
@@ -462,12 +465,18 @@ export function OnlineGameScreen() {
             <div className={styles.meta}>
               <div className={styles.nameRow}>
                 <span className={styles.playerName}>{opponentName}</span>
-                {roomId ? (
-                  <span className={onlineStyles.roomBadge}>Phòng: {roomId}</span>
+                {isMobileDrawer && roomId ? (
+                  <span className={onlineStyles.roomBadge} data-testid="mobile-room-badge">
+                    Phòng {roomId}
+                  </span>
                 ) : null}
               </div>
               <div className={styles.statusRow}>
-                {isOpponentTurn ? (
+                {peerTabHidden && isPlaying ? (
+                  <span className={styles.statusIdle} data-testid="peer-hidden-status">
+                    Đang chuyển tab…
+                  </span>
+                ) : isOpponentTurn ? (
                   <span className={styles.thinkingBadge}>
                     <span className={styles.pulseDot} aria-hidden="true" />
                     <span>Đang chờ đối thủ đi…</span>
@@ -526,6 +535,30 @@ export function OnlineGameScreen() {
                   onClick={() => void resolveDisconnectedGuest('claim_win')}
                 >
                   Xử thắng &amp; Kết thúc
+                </button>
+              </div>
+            </div>
+          ) : !isHost && hostAwayBannerVisible && isPlaying ? (
+            <div
+              className={onlineStyles.disconnectBanner}
+              role="alert"
+              data-testid="host-away-banner"
+            >
+              <span>Chủ phòng đang tạm vắng / mất kết nối.</span>
+              <div className={onlineStyles.drawActions}>
+                <button
+                  type="button"
+                  className={`${btn.btn} ${btn.sm} ${btn.gold}`}
+                  onClick={continueWaitingForHost}
+                >
+                  Chờ tiếp
+                </button>
+                <button
+                  type="button"
+                  className={`${btn.btn} ${btn.sm} ${btn.secondary}`}
+                  onClick={() => void leaveMatch({ cleanup: false })}
+                >
+                  Rời phòng
                 </button>
               </div>
             </div>

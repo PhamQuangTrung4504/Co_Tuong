@@ -59,16 +59,19 @@ import {
 } from './onlineService';
 import {
   CHAT_COOLDOWN_MS,
+  checkLocalPeerAway,
   computeCapturedFromFen,
   computeLiveOnlineClock,
   computeRematchRemainingSec,
+  createLocalPeerTracker,
   HEARTBEAT_INTERVAL_MS,
-  isPeerTimedOut,
   normalizeRoomCode,
   ONLINE_TIME_PRESETS,
   onlineColorToRuleColor,
   REMATCH_TIMEOUT_MS,
+  updateLocalPeerTracker,
   type ChatMessage,
+  type LocalPeerTracker,
   type MatchDoc,
   type OnlineColor,
   type OnlineTimeControl,
@@ -135,6 +138,8 @@ interface OnlineStoreState {
 
   peerDisconnected: boolean;
   peerDisconnectReason: string | null;
+  peerTabHidden: boolean;
+  hostAwayBannerVisible: boolean;
 
   isAnimating: boolean;
   isSubmittingMove: boolean;
@@ -168,6 +173,7 @@ interface OnlineStoreState {
   leaveMatch: (opts?: { cleanup?: boolean; returnToLobby?: boolean }) => Promise<void>;
   kickCurrentGuest: () => Promise<void>;
   resolveDisconnectedGuest: (mode: 'wait_new' | 'claim_win') => Promise<void>;
+  continueWaitingForHost: () => void;
   sendChat: (text: string) => Promise<void>;
 
   attachRenderer: (renderer: BoardRenderer3D | null) => void;
@@ -220,6 +226,8 @@ let bootstrapStarted = false;
 let opponentNameFetchedForUid: string | null = null;
 let lastSeenChatCount = 0;
 let chatInitialized = false;
+let peerTracker: LocalPeerTracker | null = null;
+let peerTrackerRoomId: string | null = null;
 
 function syncSoundEnabled(): void {
   soundManager.setEnabled(useGameStore.getState().settings.soundEnabled);
@@ -344,16 +352,62 @@ function startRematchCountdown(expiresAt: number): void {
   rematchCountdownIntervalId = setInterval(update, 1000);
 }
 
+function syncPeerTrackerFromRoom(
+  roomId: string,
+  room: RoomDoc,
+  uid: string,
+  hasNewActivity = false,
+): void {
+  const isHost = room.hostUid === uid;
+  const peerLastSeen = isHost ? room.guestLastSeenAt : (room.hostLastSeenAt ?? room.createdAt);
+  const peerHidden = isHost ? room.guestHiddenAt : room.hostHiddenAt;
+  const now = Date.now();
+  if (!peerTracker || peerTrackerRoomId !== roomId) {
+    peerTrackerRoomId = roomId;
+    peerTracker = createLocalPeerTracker(peerLastSeen, peerHidden, now);
+  } else {
+    peerTracker = updateLocalPeerTracker(peerTracker, peerLastSeen, peerHidden, now, hasNewActivity);
+  }
+}
+
+function notePeerActivity(): void {
+  const s = useOnlineStore.getState();
+  if (!s.roomId || !s.room || !s.uid) return;
+  syncPeerTrackerFromRoom(s.roomId, s.room, s.uid, true);
+  if (s.hostAwayBannerVisible || s.peerDisconnected) {
+    useOnlineStore.setState({
+      hostAwayBannerVisible: false,
+      peerDisconnected: false,
+      peerDisconnectReason: null,
+    });
+  }
+}
+
 function onVisibilityChange(): void {
   const s = useOnlineStore.getState();
   if (!s.active || !s.roomId || !s.room || !s.uid) return;
   if (s.phase !== 'waiting' && s.phase !== 'playing') return;
   const isHost = s.room.hostUid === s.uid;
   const hidden = typeof document !== 'undefined' ? document.hidden : false;
+  if (!hidden) {
+    pageHideSentForRoom = null;
+    if (s.match) {
+      const snap = computeLiveOnlineClock(
+        s.match.clock,
+        s.match.currentTurn,
+        s.room.timeControl,
+        s.match.result.status === 'playing',
+        Date.now(),
+      );
+      useOnlineStore.setState({ clockSnapshot: snap });
+    }
+  }
   void setPresenceVisibility(s.roomId, isHost, hidden).catch(() => undefined);
 }
 
-function onPageHideOrUnload(): void {
+function onPageHideOrUnload(e: Event): void {
+  const pageEvent = e as PageTransitionEvent;
+  if (pageEvent?.persisted) return;
   const s = useOnlineStore.getState();
   if (!s.active || !s.roomId || !s.room || !s.uid) return;
   if (pageHideSentForRoom === s.roomId) return;
@@ -404,35 +458,36 @@ function evaluatePeerPresence(): void {
       exitRoomToMenu('Chủ phòng đã rời phòng — phòng đã đóng');
       return;
     }
-    const hostCheck = isPeerTimedOut(
-      s.room.hostLastSeenAt ?? s.room.createdAt,
-      s.room.hostHiddenAt,
-      now,
-    );
-    if (hostCheck.timedOut) {
-      exitRoomToMenu('Chủ phòng đã rời phòng — phòng đã đóng');
-      return;
+    const nextPeerTabHidden = typeof s.room.hostHiddenAt === 'number';
+    if (nextPeerTabHidden !== s.peerTabHidden) {
+      useOnlineStore.setState({ peerTabHidden: nextPeerTabHidden });
+    }
+    if (peerTracker && s.phase === 'playing') {
+      const check = checkLocalPeerAway(peerTracker, now);
+      if (check.away && !s.hostAwayBannerVisible) {
+        useOnlineStore.setState({ hostAwayBannerVisible: true });
+      } else if (!check.away && s.hostAwayBannerVisible) {
+        useOnlineStore.setState({ hostAwayBannerVisible: false });
+      }
     }
     return;
   }
 
-  // Host monitoring guest presence
+  // Host monitoring guest presence (never kicks on short tab switches!)
   if (s.room.guestUid && s.phase === 'playing') {
+    const nextPeerTabHidden = typeof s.room.guestHiddenAt === 'number';
+    if (nextPeerTabHidden !== s.peerTabHidden) {
+      useOnlineStore.setState({ peerTabHidden: nextPeerTabHidden });
+    }
     const guestLeft = typeof s.room.guestLeftAt === 'number';
-    const guestCheck = isPeerTimedOut(
-      s.room.guestLastSeenAt,
-      s.room.guestHiddenAt,
-      now,
-    );
-    if (guestLeft || guestCheck.timedOut) {
+    const check = peerTracker ? checkLocalPeerAway(peerTracker, now) : { away: false, reason: null };
+    if (guestLeft || check.away) {
       if (!s.peerDisconnected) {
         useOnlineStore.setState({
           peerDisconnected: true,
           peerDisconnectReason: guestLeft
-            ? 'Đối thủ đã đóng trình duyệt / rời khỏi phòng'
-            : guestCheck.reason === 'hidden'
-              ? 'Đối thủ đã rời tab quá 15 giây'
-              : 'Đối thủ đã mất kết nối quá 45 giây',
+            ? 'Đối thủ đã rời khỏi phòng'
+            : 'Đối thủ đang tạm vắng / mất kết nối quá 3 phút',
         });
       }
     } else if (s.peerDisconnected) {
@@ -441,10 +496,11 @@ function evaluatePeerPresence(): void {
         peerDisconnectReason: null,
       });
     }
-  } else if (s.peerDisconnected) {
+  } else if (s.peerDisconnected || s.peerTabHidden) {
     useOnlineStore.setState({
       peerDisconnected: false,
       peerDisconnectReason: null,
+      peerTabHidden: false,
     });
   }
 }
@@ -615,6 +671,8 @@ function resetLocalBoardState(): void {
   localRound = 1;
   timeoutClaimedForPly = -1;
   opponentNameFetchedForUid = null;
+  peerTracker = null;
+  peerTrackerRoomId = null;
   stopRematchCountdown();
   clearCaptureFlightTimers();
   if (animSafetyTimer) {
@@ -645,6 +703,8 @@ function exitRoomToMenu(noticeMessage?: string): void {
     chatOpen: false,
     peerDisconnected: false,
     peerDisconnectReason: null,
+    peerTabHidden: false,
+    hostAwayBannerVisible: false,
     errorMessage: null,
     connectionLost: false,
     confirmResignOpen: false,
@@ -938,6 +998,7 @@ function handleMatchSnapshot(match: MatchDoc | null): void {
   if (isRematchReset || localPly < 0 || match.ply > localPly + 1 || match.ply < localPly) {
     hardSyncFromMatch(match);
   } else if (match.ply === localPly + 1) {
+    notePeerActivity();
     applyIncrementalMatchUpdate(match);
   } else {
     updateRendererLock();
@@ -984,7 +1045,12 @@ function ensureChatSubscription(roomId: string): void {
       let newFromOpponent = 0;
       if (added > 0 && s.uid) {
         for (const m of msgs.slice(-added)) {
-          if (m.senderUid !== s.uid) newFromOpponent++;
+          if (m.senderUid !== s.uid) {
+            newFromOpponent++;
+          }
+        }
+        if (newFromOpponent > 0) {
+          notePeerActivity();
         }
       }
       lastSeenChatCount = msgs.length;
@@ -1060,6 +1126,8 @@ function ensureRoomSubscription(roomId: string): void {
           return;
         }
       }
+
+      syncPeerTrackerFromRoom(roomId, room, s.uid);
 
       useOnlineStore.setState({
         room,
@@ -1145,6 +1213,8 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => ({
 
   peerDisconnected: false,
   peerDisconnectReason: null,
+  peerTabHidden: false,
+  hostAwayBannerVisible: false,
 
   isAnimating: false,
   isSubmittingMove: false,
@@ -1494,8 +1564,16 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => ({
     }
   },
 
+  continueWaitingForHost() {
+    const { roomId, room, uid } = get();
+    if (roomId && room && uid) {
+      syncPeerTrackerFromRoom(roomId, room, uid, true);
+    }
+    set({ hostAwayBannerVisible: false });
+  },
+
   async sendChat(text) {
-    const { roomId, uid, displayName, lastChatSentAt } = get();
+    const { roomId, uid, displayName, lastChatSentAt, room } = get();
     if (!roomId || !uid) return;
     const cleaned = text.trim();
     if (!cleaned) return;
@@ -1505,6 +1583,9 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => ({
     set({ lastChatSentAt: now });
     try {
       await sendChatMessage(roomId, uid, displayName || 'Kỳ thủ', cleaned);
+      if (room) {
+        void sendPresenceHeartbeat(roomId, room.hostUid === uid).catch(() => undefined);
+      }
     } catch (err) {
       showWarningAlert('warning', 'Không gửi được tin nhắn', formatOnlineError(err));
     }
@@ -1653,6 +1734,9 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => ({
     void submitOnlineMove(s.roomId, s.uid, expectedPly, move, s.room.timeControl)
       .then(({ match }) => {
         set({ isSubmittingMove: false });
+        if (s.roomId && s.room && s.uid) {
+          void sendPresenceHeartbeat(s.roomId, s.room.hostUid === s.uid).catch(() => undefined);
+        }
         handleMatchSnapshot(match);
       })
       .catch((err) => {

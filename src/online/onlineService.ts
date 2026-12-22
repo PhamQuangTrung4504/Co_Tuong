@@ -364,8 +364,9 @@ export async function setPresenceVisibility(
 }
 
 /**
- * Best-effort keepalive REST PATCH triggered on `pagehide` / `beforeunload`
- * so closing a mobile tab notifies the peer immediately.
+ * Best-effort soft keepalive REST PATCH triggered on `pagehide` / `beforeunload`.
+ * NEVER writes `status: "closed"` because `pagehide` also fires on F5 reload
+ * and iOS/Zalo WebView app switching.
  */
 export function sendPageHideKeepalive(roomId: string, isHost: boolean): void {
   const token = getCachedIdToken();
@@ -373,15 +374,8 @@ export function sendPageHideKeepalive(roomId: string, isHost: boolean): void {
 
   const now = Date.now();
   const fields: Record<string, string | number | null> = isHost
-    ? {
-        status: 'closed',
-        closedReason: 'host_left',
-        hostHiddenAt: now,
-      }
-    : {
-        guestHiddenAt: now,
-        guestLeftAt: now,
-      };
+    ? { hostHiddenAt: now }
+    : { guestHiddenAt: now };
 
   const maskParams = Object.keys(fields)
     .map((key) => `updateMask.fieldPaths=${encodeURIComponent(key)}`)

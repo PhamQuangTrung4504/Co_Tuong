@@ -151,6 +151,8 @@
   font-weight: 700;
   font-size: 0.91rem;
   color: #f9f0dc;
+  min-width: 0;
+  flex: 0 1 auto;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
