@@ -242,7 +242,15 @@ export function RulesModal() {
     RULE_SECTIONS.find((s) => s.id === activeId) ?? RULE_SECTIONS[0]!;
 
   return (
-    <div className={styles.backdrop} role="dialog" aria-modal="true" data-testid="rules-modal">
+    <div
+      className={styles.backdrop}
+      role="dialog"
+      aria-modal="true"
+      data-testid="rules-modal"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) setRulesOpen(false);
+      }}
+    >
       <div className={styles.modal}>
         <header className={styles.header}>
           <div className={styles.headerTitle}>

@@ -32,22 +32,35 @@ import {
   claimOnlineTimeout,
   cleanupRoom,
   createRoom,
+  evictDisconnectedGuest,
   formatOnlineError,
   joinRoom,
+  kickGuest,
+  leaveRoomAsGuest,
+  leaveRoomAsHost,
   offerOnlineDraw,
   reconnectRoom,
   resignOnlineMatch,
   respondOnlineDraw,
+  sendChatMessage,
+  sendPageHideKeepalive,
+  sendPresenceHeartbeat,
+  setPresenceVisibility,
   submitOnlineMove,
+  subscribeChat,
   subscribeMatch,
   subscribeRoom,
 } from './onlineService';
 import {
+  CHAT_COOLDOWN_MS,
   computeCapturedFromFen,
   computeLiveOnlineClock,
+  HEARTBEAT_INTERVAL_MS,
+  isPeerTimedOut,
   normalizeRoomCode,
   ONLINE_TIME_PRESETS,
   onlineColorToRuleColor,
+  type ChatMessage,
   type MatchDoc,
   type OnlineColor,
   type OnlineTimeControl,
@@ -107,27 +120,43 @@ interface OnlineStoreState {
   justArrivedTray: { attackerColor: Color; index: number } | null;
   hoveredPieceTooltip: PieceTooltipInfo | null;
 
+  chatMessages: ChatMessage[];
+  unreadChatCount: number;
+  chatOpen: boolean;
+  lastChatSentAt: number;
+
+  peerDisconnected: boolean;
+  peerDisconnectReason: string | null;
+
   isAnimating: boolean;
   isSubmittingMove: boolean;
   loading: boolean;
   warningAlert: WarningAlert | null;
   errorMessage: string | null;
+  noticeToast: string | null;
   connectionLost: boolean;
   confirmResignOpen: boolean;
+  confirmKickOpen: boolean;
   clockSnapshot: ClockSnapshot;
 
   bootstrapFromUrlOrSession: () => void;
   openOnlineLobby: (opts?: { tab?: 'create' | 'join'; prefillCode?: string }) => void;
-  closeOnlineMode: () => void;
+  closeOnlineMode: (notice?: string) => void;
   setDisplayName: (name: string) => void;
   clearError: () => void;
   dismissWarning: () => void;
+  dismissNoticeToast: () => void;
   setConfirmResignOpen: (open: boolean) => void;
+  setConfirmKickOpen: (open: boolean) => void;
+  setChatOpen: (open: boolean) => void;
 
   createNewRoom: (opts: { hostColor: OnlineColor; timeControl: OnlineTimeControl }) => Promise<void>;
   joinExistingRoom: (rawCode: string) => Promise<void>;
   cancelWaitingRoom: () => Promise<void>;
   leaveMatch: (opts?: { cleanup?: boolean; returnToLobby?: boolean }) => Promise<void>;
+  kickCurrentGuest: () => Promise<void>;
+  resolveDisconnectedGuest: (mode: 'wait_new' | 'claim_win') => Promise<void>;
+  sendChat: (text: string) => Promise<void>;
 
   attachRenderer: (renderer: BoardRenderer3D | null) => void;
   handleSquareSelect: (sq: Square) => boolean;
@@ -146,18 +175,31 @@ let rendererRef: BoardRenderer3D | null = null;
 let onlineGame: XiangqiGame | null = null;
 let onlineIdGrid: (string | null)[] = new Array(90).fill(null);
 let localPly = -1;
-let activeUnsubscribe: Unsubscribe | null = null;
-let activeSubscribedKey: string | null = null;
+
+let roomUnsub: Unsubscribe | null = null;
+let matchUnsub: Unsubscribe | null = null;
+let chatUnsub: Unsubscribe | null = null;
+let roomSubId: string | null = null;
+let matchSubId: string | null = null;
+let chatSubId: string | null = null;
+
 let clockIntervalId: ReturnType<typeof setInterval> | null = null;
+let heartbeatIntervalId: ReturnType<typeof setInterval> | null = null;
+let presenceCheckIntervalId: ReturnType<typeof setInterval> | null = null;
+let lifecycleBound = false;
+let pageHideSentForRoom: string | null = null;
+
 let lastClockKey = '';
 let timeoutClaimedForPly = -1;
 let warningTimer: ReturnType<typeof setTimeout> | null = null;
+let noticeTimer: ReturnType<typeof setTimeout> | null = null;
 let warningCounter = 0;
 let animSafetyTimer: ReturnType<typeof setTimeout> | null = null;
 let traySettleTimer: ReturnType<typeof setTimeout> | null = null;
 let captureFlightCounter = 0;
 let bootstrapStarted = false;
 let opponentNameFetchedForUid: string | null = null;
+let lastSeenChatCount = 0;
 
 function syncSoundEnabled(): void {
   soundManager.setEnabled(useGameStore.getState().settings.soundEnabled);
@@ -197,12 +239,37 @@ function clearRoomQueryParam(): void {
   }
 }
 
-function clearSubscription(): void {
-  if (activeUnsubscribe) {
-    activeUnsubscribe();
-    activeUnsubscribe = null;
+function showNoticeToast(message: string): void {
+  if (noticeTimer) clearTimeout(noticeTimer);
+  useOnlineStore.setState({ noticeToast: message });
+  noticeTimer = setTimeout(() => {
+    if (useOnlineStore.getState().noticeToast === message) {
+      useOnlineStore.setState({ noticeToast: null });
+    }
+  }, 6000);
+}
+
+function clearMatchAndChatSubscriptions(): void {
+  if (matchUnsub) {
+    matchUnsub();
+    matchUnsub = null;
   }
-  activeSubscribedKey = null;
+  matchSubId = null;
+  if (chatUnsub) {
+    chatUnsub();
+    chatUnsub = null;
+  }
+  chatSubId = null;
+  lastSeenChatCount = 0;
+}
+
+function clearAllSubscriptions(): void {
+  if (roomUnsub) {
+    roomUnsub();
+    roomUnsub = null;
+  }
+  roomSubId = null;
+  clearMatchAndChatSubscriptions();
 }
 
 function stopClockTicker(): void {
@@ -211,6 +278,136 @@ function stopClockTicker(): void {
     clockIntervalId = null;
   }
   lastClockKey = '';
+}
+
+function onVisibilityChange(): void {
+  const s = useOnlineStore.getState();
+  if (!s.active || !s.roomId || !s.room || !s.uid) return;
+  if (s.phase !== 'waiting' && s.phase !== 'playing') return;
+  const isHost = s.room.hostUid === s.uid;
+  const hidden = typeof document !== 'undefined' ? document.hidden : false;
+  void setPresenceVisibility(s.roomId, isHost, hidden).catch(() => undefined);
+}
+
+function onPageHideOrUnload(): void {
+  const s = useOnlineStore.getState();
+  if (!s.active || !s.roomId || !s.room || !s.uid) return;
+  if (s.phase !== 'waiting' && s.phase !== 'playing') return;
+  if (pageHideSentForRoom === s.roomId) return;
+  pageHideSentForRoom = s.roomId;
+  const isHost = s.room.hostUid === s.uid;
+  sendPageHideKeepalive(s.roomId, isHost);
+}
+
+function stopPresenceLifecycle(): void {
+  if (heartbeatIntervalId !== null) {
+    clearInterval(heartbeatIntervalId);
+    heartbeatIntervalId = null;
+  }
+  if (presenceCheckIntervalId !== null) {
+    clearInterval(presenceCheckIntervalId);
+    presenceCheckIntervalId = null;
+  }
+  if (lifecycleBound && typeof window !== 'undefined' && typeof document !== 'undefined') {
+    document.removeEventListener('visibilitychange', onVisibilityChange);
+    window.removeEventListener('pagehide', onPageHideOrUnload);
+    window.removeEventListener('beforeunload', onPageHideOrUnload);
+    lifecycleBound = false;
+  }
+  pageHideSentForRoom = null;
+}
+
+function evaluatePeerPresence(): void {
+  const s = useOnlineStore.getState();
+  if (!s.active || !s.room || !s.uid || !s.roomId) return;
+  if (s.phase !== 'waiting' && s.phase !== 'playing') return;
+
+  const now = Date.now();
+  const isHost = s.room.hostUid === s.uid;
+
+  if (!isHost) {
+    const kicked = Array.isArray(s.room.kickedUids) && s.room.kickedUids.includes(s.uid);
+    if (kicked || (s.room.guestUid !== s.uid && s.room.status === 'waiting')) {
+      exitRoomToMenu('Bạn đã bị chủ phòng mời ra khỏi bàn');
+      return;
+    }
+    if (s.room.status === 'closed') {
+      exitRoomToMenu('Chủ phòng đã rời phòng — phòng đã đóng');
+      return;
+    }
+    const hostCheck = isPeerTimedOut(
+      s.room.hostLastSeenAt ?? s.room.createdAt,
+      s.room.hostHiddenAt,
+      now,
+    );
+    if (hostCheck.timedOut) {
+      exitRoomToMenu('Chủ phòng đã rời phòng — phòng đã đóng');
+      return;
+    }
+    return;
+  }
+
+  // Host monitoring guest presence
+  if (s.room.guestUid && s.phase === 'playing') {
+    const guestLeft = typeof s.room.guestLeftAt === 'number';
+    const guestCheck = isPeerTimedOut(
+      s.room.guestLastSeenAt,
+      s.room.guestHiddenAt,
+      now,
+    );
+    if (guestLeft || guestCheck.timedOut) {
+      if (!s.peerDisconnected) {
+        useOnlineStore.setState({
+          peerDisconnected: true,
+          peerDisconnectReason: guestLeft
+            ? 'Đối thủ đã đóng trình duyệt / rời khỏi phòng'
+            : guestCheck.reason === 'hidden'
+              ? 'Đối thủ đã rời tab quá 15 giây'
+              : 'Đối thủ đã mất kết nối quá 45 giây',
+        });
+      }
+    } else if (s.peerDisconnected) {
+      useOnlineStore.setState({
+        peerDisconnected: false,
+        peerDisconnectReason: null,
+      });
+    }
+  } else if (s.peerDisconnected) {
+    useOnlineStore.setState({
+      peerDisconnected: false,
+      peerDisconnectReason: null,
+    });
+  }
+}
+
+function startPresenceLifecycle(): void {
+  stopPresenceLifecycle();
+  pageHideSentForRoom = null;
+
+  if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('pagehide', onPageHideOrUnload);
+    window.addEventListener('beforeunload', onPageHideOrUnload);
+    lifecycleBound = true;
+  }
+
+  // Lightweight 20s heartbeat only while tab is visible
+  heartbeatIntervalId = setInterval(() => {
+    const s = useOnlineStore.getState();
+    if (!s.active || !s.roomId || !s.room || !s.uid) {
+      stopPresenceLifecycle();
+      return;
+    }
+    if (s.phase !== 'waiting' && s.phase !== 'playing') return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    const isHost = s.room.hostUid === s.uid;
+    void sendPresenceHeartbeat(s.roomId, isHost).catch(() => undefined);
+  }, HEARTBEAT_INTERVAL_MS);
+
+  // Pure client-side 1s presence check (0 Firestore writes)
+  presenceCheckIntervalId = setInterval(() => {
+    evaluatePeerPresence();
+  }, 1000);
 }
 
 function startClockTicker(): void {
@@ -342,6 +539,52 @@ function maybeLoadOpponentName(match: MatchDoc, uid: string): void {
   });
 }
 
+function resetLocalBoardState(): void {
+  onlineGame = null;
+  onlineIdGrid = new Array(90).fill(null);
+  localPly = -1;
+  timeoutClaimedForPly = -1;
+  opponentNameFetchedForUid = null;
+  clearCaptureFlightTimers();
+  if (animSafetyTimer) {
+    clearTimeout(animSafetyTimer);
+    animSafetyTimer = null;
+  }
+}
+
+function exitRoomToMenu(noticeMessage?: string): void {
+  clearAllSubscriptions();
+  stopClockTicker();
+  stopPresenceLifecycle();
+  saveSessionRoomId(null);
+  clearRoomQueryParam();
+  resetLocalBoardState();
+  useOnlineStore.setState({
+    active: false,
+    phase: 'lobby',
+    roomId: null,
+    room: null,
+    match: null,
+    myColor: null,
+    moveHistory: [],
+    capturedByRed: [],
+    capturedByBlack: [],
+    chatMessages: [],
+    unreadChatCount: 0,
+    chatOpen: false,
+    peerDisconnected: false,
+    peerDisconnectReason: null,
+    errorMessage: null,
+    connectionLost: false,
+    confirmResignOpen: false,
+    confirmKickOpen: false,
+    loading: false,
+  });
+  if (noticeMessage) {
+    showNoticeToast(noticeMessage);
+  }
+}
+
 function hardSyncFromMatch(match: MatchDoc): void {
   if (animSafetyTimer) {
     clearTimeout(animSafetyTimer);
@@ -425,7 +668,6 @@ function applyIncrementalMatchUpdate(match: MatchDoc): void {
   const record = onlineGame.move(move);
   localPly = match.ply;
 
-  // Guard against FEN mismatch
   if (onlineGame.fen !== match.board) {
     hardSyncFromMatch(match);
     return;
@@ -530,6 +772,9 @@ function handleMatchSnapshot(match: MatchDoc | null): void {
   if (!s.active || !s.uid) return;
 
   if (!match) {
+    if (s.room && s.room.hostUid === s.uid && s.room.status === 'waiting') {
+      return;
+    }
     useOnlineStore.setState({
       connectionLost: true,
       errorMessage: 'Ván đấu đã kết thúc hoặc bị đóng bởi đối thủ.',
@@ -556,7 +801,7 @@ function handleMatchSnapshot(match: MatchDoc | null): void {
     phase,
     clockSnapshot,
     connectionLost: false,
-    room: room ? { ...room, status: phase === 'finished' ? 'finished' : 'playing' } : null,
+    room: room ? { ...room, status: phase === 'finished' ? 'finished' : room.status } : null,
   });
 
   maybeLoadOpponentName(match, s.uid);
@@ -577,13 +822,49 @@ function handleMatchSnapshot(match: MatchDoc | null): void {
   }
 }
 
-function ensureMatchSubscription(roomId: string): void {
-  const key = `match:${roomId}`;
-  if (activeSubscribedKey === key) return;
-  clearSubscription();
-  activeSubscribedKey = key;
+function ensureChatSubscription(roomId: string): void {
+  if (chatSubId === roomId && chatUnsub) return;
+  if (chatUnsub) {
+    chatUnsub();
+    chatUnsub = null;
+  }
+  chatSubId = roomId;
+  lastSeenChatCount = 0;
 
-  activeUnsubscribe = subscribeMatch(
+  chatUnsub = subscribeChat(
+    roomId,
+    (chat) => {
+      const s = useOnlineStore.getState();
+      if (!s.active) return;
+      const msgs = Array.isArray(chat?.messages) ? chat.messages : [];
+      const added = Math.max(0, msgs.length - lastSeenChatCount);
+      let newFromOpponent = 0;
+      if (added > 0 && lastSeenChatCount > 0 && s.uid) {
+        for (const m of msgs.slice(-added)) {
+          if (m.senderUid !== s.uid) newFromOpponent++;
+        }
+      }
+      lastSeenChatCount = msgs.length;
+      useOnlineStore.setState({
+        chatMessages: msgs,
+        unreadChatCount: s.chatOpen ? 0 : s.unreadChatCount + newFromOpponent,
+      });
+    },
+    () => {
+      // Chat is auxiliary; never tear down match on transient chat error
+    },
+  );
+}
+
+function ensureMatchSubscription(roomId: string): void {
+  if (matchSubId === roomId && matchUnsub) return;
+  if (matchUnsub) {
+    matchUnsub();
+    matchUnsub = null;
+  }
+  matchSubId = roomId;
+
+  matchUnsub = subscribeMatch(
     roomId,
     (match) => handleMatchSnapshot(match),
     (err) => {
@@ -593,37 +874,75 @@ function ensureMatchSubscription(roomId: string): void {
       });
     },
   );
+  ensureChatSubscription(roomId);
   startClockTicker();
 }
 
 function ensureRoomSubscription(roomId: string): void {
-  const key = `room:${roomId}`;
-  if (activeSubscribedKey === key) return;
-  clearSubscription();
-  activeSubscribedKey = key;
+  if (roomSubId === roomId && roomUnsub) return;
+  if (roomUnsub) {
+    roomUnsub();
+    roomUnsub = null;
+  }
+  roomSubId = roomId;
 
-  activeUnsubscribe = subscribeRoom(
+  roomUnsub = subscribeRoom(
     roomId,
     (room) => {
       const s = useOnlineStore.getState();
-      if (!s.active) return;
+      if (!s.active || !s.uid) return;
+
       if (!room) {
-        clearSubscription();
-        saveSessionRoomId(null);
-        useOnlineStore.setState({
-          phase: 'lobby',
-          roomId: null,
-          room: null,
-          errorMessage: 'Phòng đấu đã bị hủy.',
-        });
+        const isHost = s.room?.hostUid === s.uid;
+        exitRoomToMenu(
+          isHost ? 'Phòng đấu đã được đóng.' : 'Chủ phòng đã rời phòng — phòng đã đóng',
+        );
         return;
       }
 
-      useOnlineStore.setState({ room, connectionLost: false });
-      if (room.status === 'playing' || room.status === 'finished') {
-        // Strictly switch single listener from rooms/{roomId} to matches/{roomId}
-        ensureMatchSubscription(roomId);
+      const isHost = room.hostUid === s.uid;
+      const kicked = Array.isArray(room.kickedUids) && room.kickedUids.includes(s.uid);
+
+      if (!isHost) {
+        if (kicked || (room.guestUid !== s.uid && room.status === 'waiting')) {
+          exitRoomToMenu('Bạn đã bị chủ phòng mời ra khỏi bàn');
+          return;
+        }
+        if (room.status === 'closed') {
+          exitRoomToMenu('Chủ phòng đã rời phòng — phòng đã đóng');
+          return;
+        }
       }
+
+      useOnlineStore.setState({ room, connectionLost: false });
+
+      if (room.status === 'playing' || room.status === 'finished') {
+        ensureMatchSubscription(roomId);
+      } else if (room.status === 'waiting' && isHost) {
+        if (matchUnsub || chatUnsub) {
+          clearMatchAndChatSubscriptions();
+          stopClockTicker();
+          resetLocalBoardState();
+          useOnlineStore.setState({
+            phase: 'waiting',
+            match: null,
+            opponentName: 'Đối thủ',
+            moveHistory: [],
+            capturedByRed: [],
+            capturedByBlack: [],
+            chatMessages: [],
+            unreadChatCount: 0,
+            chatOpen: false,
+            peerDisconnected: false,
+            peerDisconnectReason: null,
+            confirmKickOpen: false,
+            confirmResignOpen: false,
+            clockSnapshot: EMPTY_CLOCK,
+          });
+        }
+      }
+
+      evaluatePeerPresence();
     },
     (err) => {
       useOnlineStore.setState({
@@ -632,19 +951,7 @@ function ensureRoomSubscription(roomId: string): void {
       });
     },
   );
-}
-
-function resetLocalBoardState(): void {
-  onlineGame = null;
-  onlineIdGrid = new Array(90).fill(null);
-  localPly = -1;
-  timeoutClaimedForPly = -1;
-  opponentNameFetchedForUid = null;
-  clearCaptureFlightTimers();
-  if (animSafetyTimer) {
-    clearTimeout(animSafetyTimer);
-    animSafetyTimer = null;
-  }
+  startPresenceLifecycle();
 }
 
 export const useOnlineStore = create<OnlineStoreState>((set, get) => ({
@@ -674,13 +981,23 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => ({
   justArrivedTray: null,
   hoveredPieceTooltip: null,
 
+  chatMessages: [],
+  unreadChatCount: 0,
+  chatOpen: false,
+  lastChatSentAt: 0,
+
+  peerDisconnected: false,
+  peerDisconnectReason: null,
+
   isAnimating: false,
   isSubmittingMove: false,
   loading: false,
   warningAlert: null,
   errorMessage: null,
+  noticeToast: null,
   connectionLost: false,
   confirmResignOpen: false,
+  confirmKickOpen: false,
   clockSnapshot: EMPTY_CLOCK,
 
   bootstrapFromUrlOrSession() {
@@ -703,6 +1020,7 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => ({
         void get().joinExistingRoom(code);
         return;
       }
+      clearRoomQueryParam();
     }
 
     const savedRoomId = loadSessionRoomId();
@@ -713,6 +1031,7 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => ({
       .then((res) => {
         if (!res) {
           saveSessionRoomId(null);
+          clearRoomQueryParam();
           set({ active: false, loading: false, phase: 'lobby' });
           return;
         }
@@ -739,15 +1058,15 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => ({
           phase: isFinished ? 'finished' : isPlaying ? 'playing' : 'waiting',
           moveHistory: [],
         });
+        ensureRoomSubscription(res.roomId);
         if (res.match) {
           handleMatchSnapshot(res.match);
           ensureMatchSubscription(res.roomId);
-        } else {
-          ensureRoomSubscription(res.roomId);
         }
       })
       .catch((err) => {
         saveSessionRoomId(null);
+        clearRoomQueryParam();
         set({
           active: true,
           loading: false,
@@ -766,7 +1085,6 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => ({
       errorMessage: null,
       connectionLost: false,
     });
-    // Warm up anonymous auth in background without blocking UI
     void ensureAnonymousAuth(get().displayName || undefined)
       .then(({ uid, displayName }) => {
         if (!get().uid) {
@@ -778,26 +1096,8 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => ({
       });
   },
 
-  closeOnlineMode() {
-    clearSubscription();
-    stopClockTicker();
-    resetLocalBoardState();
-    clearRoomQueryParam();
-    set({
-      active: false,
-      phase: 'lobby',
-      roomId: null,
-      room: null,
-      match: null,
-      myColor: null,
-      moveHistory: [],
-      capturedByRed: [],
-      capturedByBlack: [],
-      errorMessage: null,
-      connectionLost: false,
-      confirmResignOpen: false,
-      loading: false,
-    });
+  closeOnlineMode(notice) {
+    exitRoomToMenu(notice);
   },
 
   setDisplayName(name) {
@@ -818,8 +1118,27 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => ({
     set({ warningAlert: null });
   },
 
+  dismissNoticeToast() {
+    if (noticeTimer) {
+      clearTimeout(noticeTimer);
+      noticeTimer = null;
+    }
+    set({ noticeToast: null });
+  },
+
   setConfirmResignOpen(open) {
-    set({ confirmResignOpen: open });
+    set({ confirmResignOpen: open, confirmKickOpen: open ? false : get().confirmKickOpen });
+  },
+
+  setConfirmKickOpen(open) {
+    set({ confirmKickOpen: open, confirmResignOpen: open ? false : get().confirmResignOpen });
+  },
+
+  setChatOpen(open) {
+    set({
+      chatOpen: open,
+      unreadChatCount: open ? 0 : get().unreadChatCount,
+    });
   },
 
   async createNewRoom({ hostColor, timeControl }) {
@@ -845,6 +1164,11 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => ({
         moveHistory: [],
         capturedByRed: [],
         capturedByBlack: [],
+        chatMessages: [],
+        unreadChatCount: 0,
+        chatOpen: false,
+        peerDisconnected: false,
+        peerDisconnectReason: null,
         loading: false,
         clockSnapshot: EMPTY_CLOCK,
       });
@@ -882,6 +1206,10 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => ({
         match,
         myColor,
         moveHistory: [],
+        chatMessages: [],
+        unreadChatCount: 0,
+        peerDisconnected: false,
+        peerDisconnectReason: null,
         phase: match
           ? match.result.status === 'playing'
             ? 'playing'
@@ -889,13 +1217,14 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => ({
           : 'waiting',
         loading: false,
       });
+      ensureRoomSubscription(roomId);
       if (match) {
         handleMatchSnapshot(match);
         ensureMatchSubscription(roomId);
-      } else {
-        ensureRoomSubscription(roomId);
       }
     } catch (err) {
+      saveSessionRoomId(null);
+      clearRoomQueryParam();
       set({
         loading: false,
         phase: 'lobby',
@@ -906,8 +1235,9 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => ({
 
   async cancelWaitingRoom() {
     const { roomId, uid } = get();
-    clearSubscription();
+    clearAllSubscriptions();
     stopClockTicker();
+    stopPresenceLifecycle();
     saveSessionRoomId(null);
     clearRoomQueryParam();
     resetLocalBoardState();
@@ -916,6 +1246,10 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => ({
       roomId: null,
       room: null,
       match: null,
+      chatMessages: [],
+      unreadChatCount: 0,
+      peerDisconnected: false,
+      peerDisconnectReason: null,
       errorMessage: null,
       loading: false,
     });
@@ -925,16 +1259,23 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => ({
   },
 
   async leaveMatch(opts) {
-    const { roomId, uid } = get();
-    clearSubscription();
+    const { roomId, uid, room } = get();
+    clearAllSubscriptions();
     stopClockTicker();
+    stopPresenceLifecycle();
     saveSessionRoomId(null);
     clearRoomQueryParam();
     resetLocalBoardState();
 
-    const shouldCleanup = opts?.cleanup ?? false;
-    if (shouldCleanup && roomId && uid) {
-      await cleanupRoom(roomId, uid);
+    if (roomId && uid && room) {
+      const isHost = room.hostUid === uid;
+      if (opts?.cleanup) {
+        await cleanupRoom(roomId, uid);
+      } else if (isHost) {
+        await leaveRoomAsHost(roomId);
+      } else {
+        await leaveRoomAsGuest(roomId, room.status, room.hostColor);
+      }
     }
 
     if (opts?.returnToLobby) {
@@ -948,13 +1289,58 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => ({
         moveHistory: [],
         capturedByRed: [],
         capturedByBlack: [],
+        chatMessages: [],
+        unreadChatCount: 0,
+        chatOpen: false,
+        peerDisconnected: false,
+        peerDisconnectReason: null,
         errorMessage: null,
         connectionLost: false,
         confirmResignOpen: false,
+        confirmKickOpen: false,
         loading: false,
       });
     } else {
-      get().closeOnlineMode();
+      exitRoomToMenu();
+    }
+  },
+
+  async kickCurrentGuest() {
+    const { roomId, uid, room } = get();
+    set({ confirmKickOpen: false });
+    if (!roomId || !uid || !room || room.hostUid !== uid || !room.guestUid) return;
+    try {
+      await kickGuest(roomId, room.guestUid);
+      showWarningAlert('info', 'Đã mời người chơi rời phòng', 'Phòng đã quay lại trạng thái chờ đối thủ mới.');
+    } catch (err) {
+      set({ errorMessage: formatOnlineError(err) });
+    }
+  },
+
+  async resolveDisconnectedGuest(mode) {
+    const { roomId, uid, room } = get();
+    if (!roomId || !uid || !room || room.hostUid !== uid) return;
+    try {
+      await evictDisconnectedGuest(roomId, mode, room.hostColor);
+      set({ peerDisconnected: false, peerDisconnectReason: null });
+    } catch (err) {
+      set({ errorMessage: formatOnlineError(err) });
+    }
+  },
+
+  async sendChat(text) {
+    const { roomId, uid, displayName, lastChatSentAt } = get();
+    if (!roomId || !uid) return;
+    const cleaned = text.trim();
+    if (!cleaned) return;
+    const now = Date.now();
+    if (now - lastChatSentAt < CHAT_COOLDOWN_MS) return;
+
+    set({ lastChatSentAt: now });
+    try {
+      await sendChatMessage(roomId, uid, displayName || 'Kỳ thủ', cleaned);
+    } catch (err) {
+      showWarningAlert('warning', 'Không gửi được tin nhắn', formatOnlineError(err));
     }
   },
 

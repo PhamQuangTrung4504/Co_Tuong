@@ -1,32 +1,50 @@
 import {
+  arrayUnion,
   deleteDoc,
   doc,
   getDoc,
   onSnapshot,
   runTransaction,
+  updateDoc,
+  writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
 import type { Move } from '../rules/types';
 import { START_FEN } from '../rules/xiangqi/board';
 import { XiangqiGame } from '../rules/xiangqi/game';
 import type { XiangqiMoveRecord } from '../rules/xiangqi/rules';
-import { ensureAnonymousAuth, getOnlineDb } from './firebase';
 import {
+  ensureAnonymousAuth,
+  firebaseConfig,
+  getCachedIdToken,
+  getOnlineDb,
+} from './firebase';
+import {
+  appendChatMessage,
+  buildFirestoreRestPatchBody,
   buildLastMovePayload,
+  CHAT_MAX_MESSAGES,
   generateRoomCode,
+  isRoomJoinable,
   mapXiangqiStatusToMatchResult,
   normalizeRoomCode,
   onlineColorToRuleColor,
+  STALE_SEEN_MS,
+  type ChatDoc,
+  type ChatMessage,
   type MatchDoc,
   type OnlineColor,
   type OnlineTimeControl,
   type RoomDoc,
+  type RoomStatus,
 } from './types';
 
 export type OnlineErrorCode =
   | 'INVALID_ROOM_CODE'
   | 'ROOM_NOT_FOUND'
   | 'ROOM_FULL'
+  | 'ROOM_CLOSED'
+  | 'ROOM_KICKED'
   | 'NOT_PARTICIPANT'
   | 'NOT_YOUR_TURN'
   | 'ILLEGAL_MOVE'
@@ -98,6 +116,13 @@ export async function createRoom(opts: {
       },
       createdAt: now,
       expiresAt: now + ROOM_TTL_MS,
+      hostLastSeenAt: now,
+      guestLastSeenAt: null,
+      hostHiddenAt: null,
+      guestHiddenAt: null,
+      guestLeftAt: null,
+      kickedUids: [],
+      closedReason: null,
     };
 
     const created = await runTransaction(db, async (tx) => {
@@ -138,6 +163,7 @@ export async function joinRoom(
   const db = getOnlineDb();
   const roomRef = doc(db, 'rooms', roomId);
   const matchRef = doc(db, 'matches', roomId);
+  const chatRef = doc(db, 'chats', roomId);
 
   const outcome = await runTransaction(db, async (tx) => {
     const roomSnap = await tx.get(roomRef);
@@ -146,12 +172,27 @@ export async function joinRoom(
     }
 
     const room = roomSnap.data() as RoomDoc;
+    const now = Date.now();
+    const joinCheck = isRoomJoinable(room, uid, now);
+    if (!joinCheck.ok) {
+      const errCode: OnlineErrorCode =
+        joinCheck.code === 'kicked'
+          ? 'ROOM_KICKED'
+          : joinCheck.code === 'full'
+            ? 'ROOM_FULL'
+            : 'ROOM_CLOSED';
+      throw new OnlineError(errCode, joinCheck.message);
+    }
 
     // Reconnect existing host
     if (room.hostUid === uid) {
       const matchSnap = room.status !== 'waiting' ? await tx.get(matchRef) : null;
+      tx.update(roomRef, {
+        hostLastSeenAt: now,
+        hostHiddenAt: null,
+      });
       return {
-        room,
+        room: { ...room, hostLastSeenAt: now, hostHiddenAt: null },
         match: matchSnap?.exists() ? (matchSnap.data() as MatchDoc) : null,
         role: 'host' as const,
       };
@@ -160,21 +201,18 @@ export async function joinRoom(
     // Reconnect existing guest
     if (room.guestUid === uid) {
       const matchSnap = await tx.get(matchRef);
+      tx.update(roomRef, {
+        guestLastSeenAt: now,
+        guestHiddenAt: null,
+        guestLeftAt: null,
+      });
       return {
-        room,
+        room: { ...room, guestLastSeenAt: now, guestHiddenAt: null, guestLeftAt: null },
         match: matchSnap.exists() ? (matchSnap.data() as MatchDoc) : null,
         role: 'guest' as const,
       };
     }
 
-    if (room.status !== 'waiting' || room.guestUid !== null) {
-      throw new OnlineError(
-        'ROOM_FULL',
-        `Phòng "${roomId}" đã đủ 2 người chơi hoặc đã kết thúc.`,
-      );
-    }
-
-    const now = Date.now();
     const initialGame = new XiangqiGame(START_FEN);
     const redUid = room.hostColor === 'red' ? room.hostUid : uid;
     const blackUid = room.hostColor === 'red' ? uid : room.hostUid;
@@ -183,6 +221,9 @@ export async function joinRoom(
       ...room,
       guestUid: uid,
       status: 'playing',
+      guestLastSeenAt: now,
+      guestHiddenAt: null,
+      guestLeftAt: null,
     };
 
     const initialMatch: MatchDoc = {
@@ -205,11 +246,21 @@ export async function joinRoom(
       updatedAt: now,
     };
 
+    const initialChat: ChatDoc = {
+      hostUid: room.hostUid,
+      guestUid: uid,
+      messages: [],
+    };
+
     tx.update(roomRef, {
       guestUid: uid,
       status: 'playing',
+      guestLastSeenAt: now,
+      guestHiddenAt: null,
+      guestLeftAt: null,
     });
     tx.set(matchRef, initialMatch);
+    tx.set(chatRef, initialChat);
 
     return {
       room: updatedRoom,
@@ -236,6 +287,7 @@ export async function reconnectRoom(
   displayName: string;
   room: RoomDoc;
   match: MatchDoc | null;
+  blockedReason?: string;
 } | null> {
   const roomId = normalizeRoomCode(rawRoomId);
   if (roomId.length < 4) return null;
@@ -250,15 +302,231 @@ export async function reconnectRoom(
     return null;
   }
 
+  const now = Date.now();
+  if (room.status === 'closed' || room.status === 'finished') {
+    return null;
+  }
+  const kicked = Array.isArray(room.kickedUids) ? room.kickedUids : [];
+  if (kicked.includes(uid)) {
+    return null;
+  }
+  const hostLastSeen =
+    typeof room.hostLastSeenAt === 'number' ? room.hostLastSeenAt : room.createdAt;
+  if (room.hostUid !== uid && now - hostLastSeen > STALE_SEEN_MS) {
+    return null;
+  }
+
   let match: MatchDoc | null = null;
-  if (room.status !== 'waiting') {
+  if (room.status === 'playing') {
     const matchSnap = await getDoc(doc(db, 'matches', roomId));
     if (matchSnap.exists()) {
       match = matchSnap.data() as MatchDoc;
     }
   }
 
+  // Refresh own presence immediately on reconnect
+  const isHost = room.hostUid === uid;
+  void sendPresenceHeartbeat(roomId, isHost).catch(() => undefined);
+
   return { roomId, uid, displayName, room, match };
+}
+
+export async function sendPresenceHeartbeat(roomId: string, isHost: boolean): Promise<void> {
+  const db = getOnlineDb();
+  const now = Date.now();
+  const patch = isHost
+    ? { hostLastSeenAt: now, hostHiddenAt: null }
+    : { guestLastSeenAt: now, guestHiddenAt: null, guestLeftAt: null };
+  await updateDoc(doc(db, 'rooms', roomId), patch);
+}
+
+export async function setPresenceVisibility(
+  roomId: string,
+  isHost: boolean,
+  hidden: boolean,
+): Promise<void> {
+  const db = getOnlineDb();
+  const now = Date.now();
+  const patch = isHost
+    ? hidden
+      ? { hostHiddenAt: now }
+      : { hostHiddenAt: null, hostLastSeenAt: now }
+    : hidden
+      ? { guestHiddenAt: now }
+      : { guestHiddenAt: null, guestLeftAt: null, guestLastSeenAt: now };
+  await updateDoc(doc(db, 'rooms', roomId), patch);
+}
+
+/**
+ * Best-effort keepalive REST PATCH triggered on `pagehide` / `beforeunload`
+ * so closing a mobile tab notifies the peer immediately.
+ */
+export function sendPageHideKeepalive(roomId: string, isHost: boolean): void {
+  const token = getCachedIdToken();
+  if (!token || typeof fetch !== 'function') return;
+
+  const now = Date.now();
+  const fields: Record<string, string | number | null> = isHost
+    ? {
+        status: 'closed',
+        closedReason: 'host_left',
+        hostHiddenAt: now,
+      }
+    : {
+        guestHiddenAt: now,
+        guestLeftAt: now,
+      };
+
+  const maskParams = Object.keys(fields)
+    .map((key) => `updateMask.fieldPaths=${encodeURIComponent(key)}`)
+    .join('&');
+  const url = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/(default)/documents/rooms/${encodeURIComponent(roomId)}?${maskParams}`;
+  const body = JSON.stringify(buildFirestoreRestPatchBody(fields));
+
+  try {
+    void fetch(url, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body,
+      keepalive: true,
+    }).catch(() => undefined);
+  } catch {
+    // Best-effort only during tab teardown
+  }
+}
+
+export async function leaveRoomAsHost(roomId: string): Promise<void> {
+  const db = getOnlineDb();
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'rooms', roomId), {
+    status: 'closed',
+    closedReason: 'host_left',
+    hostHiddenAt: Date.now(),
+  });
+  batch.delete(doc(db, 'matches', roomId));
+  batch.delete(doc(db, 'chats', roomId));
+  try {
+    await batch.commit();
+  } catch {
+    // Fallback if match/chat already deleted
+    await updateDoc(doc(db, 'rooms', roomId), {
+      status: 'closed',
+      closedReason: 'host_left',
+    }).catch(() => undefined);
+  }
+}
+
+export async function leaveRoomAsGuest(
+  roomId: string,
+  roomStatus: RoomStatus,
+  hostColor: OnlineColor,
+): Promise<void> {
+  const db = getOnlineDb();
+  const roomRef = doc(db, 'rooms', roomId);
+
+  if (roomStatus === 'waiting') {
+    await updateDoc(roomRef, {
+      guestUid: null,
+      guestLastSeenAt: null,
+      guestHiddenAt: null,
+      guestLeftAt: null,
+    }).catch(() => undefined);
+    return;
+  }
+
+  if (roomStatus === 'playing') {
+    const matchRef = doc(db, 'matches', roomId);
+    const winnerStatus = hostColor === 'red' ? 'red_win' : 'black_win';
+    await runTransaction(db, async (tx) => {
+      const matchSnap = await tx.get(matchRef);
+      const now = Date.now();
+      if (matchSnap.exists()) {
+        const match = matchSnap.data() as MatchDoc;
+        if (match.result.status === 'playing') {
+          tx.update(matchRef, {
+            drawOfferBy: null,
+            result: { status: winnerStatus, reason: 'opponent_left' },
+            updatedAt: now,
+          });
+        }
+      }
+      tx.update(roomRef, {
+        status: 'finished',
+        guestUid: null,
+        guestLastSeenAt: null,
+        guestHiddenAt: null,
+        guestLeftAt: now,
+      });
+    }).catch(() => undefined);
+  }
+}
+
+export async function kickGuest(roomId: string, guestUid: string): Promise<void> {
+  const db = getOnlineDb();
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'rooms', roomId), {
+    kickedUids: arrayUnion(guestUid),
+    guestUid: null,
+    guestLastSeenAt: null,
+    guestHiddenAt: null,
+    guestLeftAt: null,
+    status: 'waiting',
+    hostLastSeenAt: Date.now(),
+  });
+  batch.delete(doc(db, 'matches', roomId));
+  batch.delete(doc(db, 'chats', roomId));
+  await batch.commit();
+}
+
+export async function evictDisconnectedGuest(
+  roomId: string,
+  mode: 'wait_new' | 'claim_win',
+  hostColor: OnlineColor,
+): Promise<void> {
+  const db = getOnlineDb();
+  const now = Date.now();
+  if (mode === 'wait_new') {
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'rooms', roomId), {
+      guestUid: null,
+      guestLastSeenAt: null,
+      guestHiddenAt: null,
+      guestLeftAt: null,
+      status: 'waiting',
+      hostLastSeenAt: now,
+    });
+    batch.delete(doc(db, 'matches', roomId));
+    batch.delete(doc(db, 'chats', roomId));
+    await batch.commit();
+    return;
+  }
+
+  const matchRef = doc(db, 'matches', roomId);
+  const roomRef = doc(db, 'rooms', roomId);
+  const winnerStatus = hostColor === 'red' ? 'red_win' : 'black_win';
+  await runTransaction(db, async (tx) => {
+    const matchSnap = await tx.get(matchRef);
+    if (matchSnap.exists()) {
+      const match = matchSnap.data() as MatchDoc;
+      if (match.result.status === 'playing') {
+        tx.update(matchRef, {
+          drawOfferBy: null,
+          result: { status: winnerStatus, reason: 'opponent_left' },
+          updatedAt: now,
+        });
+      }
+    }
+    tx.update(roomRef, {
+      status: 'finished',
+      guestUid: null,
+      guestLastSeenAt: null,
+      guestHiddenAt: null,
+      guestLeftAt: now,
+    });
+  });
 }
 
 export async function fetchMatchOnce(roomId: string): Promise<MatchDoc | null> {
@@ -533,6 +801,7 @@ export async function cleanupRoom(roomId: string, uid: string): Promise<void> {
   const db = getOnlineDb();
   const roomRef = doc(db, 'rooms', roomId);
   const matchRef = doc(db, 'matches', roomId);
+  const chatRef = doc(db, 'chats', roomId);
 
   try {
     const roomSnap = await getDoc(roomRef);
@@ -541,17 +810,51 @@ export async function cleanupRoom(roomId: string, uid: string): Promise<void> {
 
     if (room.hostUid !== uid && room.guestUid !== uid) return;
 
-    if (room.status === 'waiting' && room.hostUid === uid) {
-      await deleteDoc(roomRef);
+    if (room.hostUid === uid) {
+      await Promise.allSettled([deleteDoc(chatRef), deleteDoc(matchRef), deleteDoc(roomRef)]);
       return;
     }
 
-    if (room.status === 'finished') {
-      await Promise.allSettled([deleteDoc(matchRef), deleteDoc(roomRef)]);
+    if (room.status === 'finished' || room.status === 'closed') {
+      await Promise.allSettled([deleteDoc(chatRef), deleteDoc(matchRef), deleteDoc(roomRef)]);
     }
   } catch {
     // Cleanup is best-effort; ignore missing/permission race after peer deleted it
   }
+}
+
+export async function sendChatMessage(
+  roomId: string,
+  uid: string,
+  senderName: string,
+  text: string,
+): Promise<void> {
+  const cleaned = text.trim();
+  if (!cleaned) return;
+
+  const db = getOnlineDb();
+  const chatRef = doc(db, 'chats', roomId);
+
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(chatRef);
+    if (!snap.exists()) return;
+    const current = snap.data() as ChatDoc;
+    if (current.hostUid !== uid && current.guestUid !== uid) {
+      throw new OnlineError('NOT_PARTICIPANT', 'Bạn không ở trong phòng chat này.');
+    }
+
+    const now = Date.now();
+    const newMsg: ChatMessage = {
+      id: `${now}-${Math.random().toString(36).slice(2, 7)}`,
+      senderUid: uid,
+      senderName: senderName.trim() || 'Kỳ thủ',
+      text: cleaned,
+      createdAt: now,
+    };
+    const existing = Array.isArray(current.messages) ? current.messages : [];
+    const nextMessages = appendChatMessage(existing, newMsg, CHAT_MAX_MESSAGES);
+    tx.update(chatRef, { messages: nextMessages });
+  });
 }
 
 export function subscribeRoom(
@@ -581,6 +884,23 @@ export function subscribeMatch(
     doc(db, 'matches', roomId),
     (snap) => {
       onData(snap.exists() ? (snap.data() as MatchDoc) : null);
+    },
+    (err) => {
+      onError(err);
+    },
+  );
+}
+
+export function subscribeChat(
+  roomId: string,
+  onData: (chat: ChatDoc | null) => void,
+  onError: (err: unknown) => void,
+): Unsubscribe {
+  const db = getOnlineDb();
+  return onSnapshot(
+    doc(db, 'chats', roomId),
+    (snap) => {
+      onData(snap.exists() ? (snap.data() as ChatDoc) : null);
     },
     (err) => {
       onError(err);

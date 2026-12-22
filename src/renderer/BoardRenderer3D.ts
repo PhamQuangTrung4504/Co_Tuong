@@ -187,6 +187,8 @@ export class BoardRenderer3D {
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
     this.renderer.domElement.style.touchAction = 'none';
+    this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLost);
+    this.renderer.domElement.addEventListener('webglcontextrestored', this.onContextRestored);
 
     // Controlled studio lighting revealing turned foot, sidewall bevel, and recessed ivory face
     const hemi = new THREE.HemisphereLight(0xfff9ee, 0x8f775c, 1.15);
@@ -559,6 +561,18 @@ export class BoardRenderer3D {
     this.syncPixelRatio();
     this.handleResize();
   }
+
+  private onContextLost = (e: Event): void => {
+    e.preventDefault();
+  };
+
+  private onContextRestored = (): void => {
+    if (this.destroyed) return;
+    this.syncPixelRatio();
+    this.handleResize();
+    this.needsRender = true;
+    this.renderer.render(this.scene, this.camera);
+  };
 
   private onDprChange = (): void => {
     if (this.destroyed) return;
@@ -1390,6 +1404,8 @@ export class BoardRenderer3D {
       this.dprMediaQuery.removeEventListener('change', this.onDprChange);
       this.dprMediaQuery = null;
     }
+    this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLost);
+    this.renderer.domElement.removeEventListener('webglcontextrestored', this.onContextRestored);
     this.renderer.domElement.removeEventListener('pointerdown', this.onPointerDown);
     window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('pointerup', this.onPointerUp);

@@ -1,15 +1,26 @@
 import { describe, expect, it } from 'vitest';
 import {
+  appendChatMessage,
+  buildFirestoreRestPatchBody,
   buildInviteUrl,
   buildLastMovePayload,
+  CHAT_MAX_LENGTH,
+  CHAT_MAX_MESSAGES,
   computeCapturedFromFen,
   computeLiveOnlineClock,
+  formatMatchResultReason,
   generateRoomCode,
+  HIDDEN_GRACE_MS,
+  isPeerTimedOut,
+  isRoomJoinable,
   mapXiangqiStatusToMatchResult,
   normalizeRoomCode,
   onlineColorToRuleColor,
   ROOM_CODE_ALPHABET,
   ruleColorToOnlineColor,
+  STALE_SEEN_MS,
+  type ChatMessage,
+  type RoomDoc,
 } from '../src/online/types';
 import { START_FEN } from '../src/rules/xiangqi/board';
 
@@ -128,5 +139,112 @@ describe('online helpers', () => {
       legalMoveCount: 0,
     });
     expect(mate).toEqual({ status: 'red_win', reason: 'checkmate' });
+    expect(formatMatchResultReason('opponent_left')).toBe('Đối thủ đã rời phòng');
+  });
+
+  it('validates room joinability against closed, finished, kicked, stale, and full states', () => {
+    const now = 100_000;
+    const baseRoom: RoomDoc = {
+      hostUid: 'host-1',
+      guestUid: null,
+      status: 'waiting',
+      hostColor: 'red',
+      timeControl: { initialMs: 900_000, incrementMs: 0 },
+      createdAt: now - 5_000,
+      expiresAt: now + 3_600_000,
+      hostLastSeenAt: now - 5_000,
+      guestLastSeenAt: null,
+      hostHiddenAt: null,
+      guestHiddenAt: null,
+      guestLeftAt: null,
+      kickedUids: [],
+      closedReason: null,
+    };
+
+    expect(isRoomJoinable(baseRoom, 'guest-1', now)).toEqual({ ok: true });
+    expect(isRoomJoinable({ ...baseRoom, status: 'closed' }, 'guest-1', now)).toMatchObject({
+      ok: false,
+      code: 'closed',
+    });
+    expect(isRoomJoinable({ ...baseRoom, status: 'finished' }, 'guest-1', now)).toMatchObject({
+      ok: false,
+      code: 'finished',
+    });
+    expect(isRoomJoinable({ ...baseRoom, kickedUids: ['guest-1'] }, 'guest-1', now)).toMatchObject({
+      ok: false,
+      code: 'kicked',
+    });
+    expect(
+      isRoomJoinable({ ...baseRoom, hostLastSeenAt: now - STALE_SEEN_MS - 1 }, 'guest-1', now),
+    ).toMatchObject({ ok: false, code: 'stale' });
+    expect(
+      isRoomJoinable({ ...baseRoom, guestUid: 'guest-other', status: 'playing' }, 'guest-1', now),
+    ).toMatchObject({ ok: false, code: 'full' });
+    // Host reconnecting within room life stays allowed even when guestUid is set
+    expect(
+      isRoomJoinable({ ...baseRoom, guestUid: 'guest-other', status: 'playing' }, 'host-1', now),
+    ).toEqual({ ok: true });
+  });
+
+  it('detects peer disconnect timeouts accurately with grace period', () => {
+    const now = 200_000;
+    expect(isPeerTimedOut(now - 10_000, null, now)).toEqual({ timedOut: false, reason: null });
+    expect(isPeerTimedOut(now - 10_000, now - (HIDDEN_GRACE_MS - 1000), now)).toEqual({
+      timedOut: false,
+      reason: null,
+    });
+    expect(isPeerTimedOut(now - 10_000, now - (HIDDEN_GRACE_MS + 100), now)).toEqual({
+      timedOut: true,
+      reason: 'hidden',
+    });
+    expect(isPeerTimedOut(now - (STALE_SEEN_MS + 100), null, now)).toEqual({
+      timedOut: true,
+      reason: 'stale',
+    });
+  });
+
+  it('caps chat history at 50 messages and trims text to 200 chars', () => {
+    let msgs: ChatMessage[] = [];
+    for (let i = 0; i < 58; i++) {
+      msgs = appendChatMessage(msgs, {
+        id: `m-${i}`,
+        senderUid: 'u1',
+        senderName: 'Test',
+        text: `msg-${i}`,
+        createdAt: i,
+      });
+    }
+    expect(msgs).toHaveLength(CHAT_MAX_MESSAGES);
+    expect(msgs[0]?.id).toBe('m-8');
+    expect(msgs[49]?.id).toBe('m-57');
+
+    const longMsgs = appendChatMessage([], {
+      id: 'long',
+      senderUid: 'u1',
+      senderName: '  An  ',
+      text: `  ${'a'.repeat(250)}  `,
+      createdAt: 1,
+    });
+    expect(longMsgs[0]?.text).toHaveLength(CHAT_MAX_LENGTH);
+    expect(longMsgs[0]?.senderName).toBe('An');
+  });
+
+  it('encodes Firestore REST patch body without undefined fields', () => {
+    const body = buildFirestoreRestPatchBody({
+      status: 'closed',
+      closedReason: 'host_left',
+      hostHiddenAt: 123456.9,
+      guestLeftAt: null,
+      ignored: undefined,
+    });
+    expect(body).toEqual({
+      fields: {
+        status: { stringValue: 'closed' },
+        closedReason: { stringValue: 'host_left' },
+        hostHiddenAt: { integerValue: '123456' },
+        guestLeftAt: { nullValue: null },
+      },
+    });
+    expect('ignored' in body.fields).toBe(false);
   });
 });

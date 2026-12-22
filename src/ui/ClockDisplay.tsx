@@ -31,6 +31,8 @@ export function ClockDisplay({ color, snapshot, isActive }: ClockDisplayProps) {
       ? Math.max(0, Math.min(1, turnMs / snapshot.turnLimitMs))
       : null;
 
+  const showTurnBlock = snapshot.turnLimitMs !== null && snapshot.turnLimitMs > 0;
+
   return (
     <div
       className={`${styles.clockWrap} ${isActive ? styles.active : ''} ${
@@ -45,13 +47,17 @@ export function ClockDisplay({ color, snapshot, isActive }: ClockDisplayProps) {
             {formatClockMs(totalMs)}
           </span>
         </div>
-        <div className={styles.divider} />
-        <div className={styles.block}>
-          <span className={styles.label}>Lượt</span>
-          <span className={styles.value} data-testid={`clock-turn-${color}`}>
-            {formatClockMs(turnMs)}
-          </span>
-        </div>
+        {showTurnBlock ? (
+          <>
+            <div className={styles.divider} />
+            <div className={styles.block}>
+              <span className={styles.label}>Lượt</span>
+              <span className={styles.value} data-testid={`clock-turn-${color}`}>
+                {formatClockMs(turnMs)}
+              </span>
+            </div>
+          </>
+        ) : null}
       </div>
 
       {turnRatio !== null ? (

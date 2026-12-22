@@ -4,7 +4,7 @@ import type { CapturedTrayItem } from '../state/gameStore';
 import type { ClockSnapshot } from '../timer/GameClock';
 
 export type OnlineColor = 'red' | 'black';
-export type RoomStatus = 'waiting' | 'playing' | 'finished';
+export type RoomStatus = 'waiting' | 'playing' | 'finished' | 'closed';
 export type MatchResultStatus = 'playing' | 'red_win' | 'black_win' | 'draw';
 
 export interface UserDoc {
@@ -25,7 +25,41 @@ export interface RoomDoc {
   timeControl: OnlineTimeControl;
   createdAt: number;
   expiresAt: number;
+  hostLastSeenAt: number;
+  guestLastSeenAt: number | null;
+  hostHiddenAt: number | null;
+  guestHiddenAt: number | null;
+  guestLeftAt?: number | null;
+  kickedUids: string[];
+  closedReason?: string | null;
 }
+
+export interface ChatMessage {
+  id: string;
+  senderUid: string;
+  senderName: string;
+  text: string;
+  createdAt: number;
+}
+
+export interface ChatDoc {
+  hostUid: string;
+  guestUid: string;
+  messages: ChatMessage[];
+}
+
+export const HEARTBEAT_INTERVAL_MS = 20_000;
+export const HIDDEN_GRACE_MS = 15_000;
+export const STALE_SEEN_MS = 45_000;
+export const CHAT_MAX_MESSAGES = 50;
+export const CHAT_MAX_LENGTH = 200;
+export const CHAT_COOLDOWN_MS = 1_000;
+export const QUICK_CHAT_PHRASES: ReadonlyArray<string> = [
+  'Nước hay!',
+  'Chờ chút nhé',
+  'Xin hòa nhé',
+  'Ván sau nhé',
+];
 
 export interface MatchLastMove {
   from: string;
@@ -320,7 +354,120 @@ export function formatMatchResultReason(reason?: string): string {
       return 'Thua do chiếu dai phạm luật';
     case 'perpetual-chase-loss':
       return 'Thua do đuổi dai phạm luật';
+    case 'opponent_left':
+      return 'Đối thủ đã rời phòng';
     default:
       return 'Ván đấu đã kết thúc';
   }
+}
+
+export type RoomJoinCheckResult =
+  | { ok: true }
+  | {
+      ok: false;
+      code: 'closed' | 'finished' | 'stale' | 'kicked' | 'full';
+      message: string;
+    };
+
+export function isRoomJoinable(
+  room: RoomDoc,
+  uid: string,
+  nowMs: number,
+): RoomJoinCheckResult {
+  if (room.status === 'closed') {
+    return {
+      ok: false,
+      code: 'closed',
+      message: 'Phòng này đã đóng do chủ phòng rời đi.',
+    };
+  }
+  if (room.status === 'finished') {
+    return {
+      ok: false,
+      code: 'finished',
+      message: 'Ván đấu trong phòng này đã kết thúc.',
+    };
+  }
+  const kicked = Array.isArray(room.kickedUids) ? room.kickedUids : [];
+  if (kicked.includes(uid)) {
+    return {
+      ok: false,
+      code: 'kicked',
+      message: 'Bạn đã bị chủ phòng mời ra khỏi phòng này.',
+    };
+  }
+  const lastSeen =
+    typeof room.hostLastSeenAt === 'number' ? room.hostLastSeenAt : room.createdAt;
+  if (room.hostUid !== uid && nowMs - lastSeen > STALE_SEEN_MS) {
+    return {
+      ok: false,
+      code: 'stale',
+      message: 'Chủ phòng đã rời phòng hoặc mất kết nối — link không còn hiệu lực.',
+    };
+  }
+  if (
+    room.hostUid !== uid &&
+    room.guestUid !== uid &&
+    (room.status !== 'waiting' || room.guestUid !== null)
+  ) {
+    return {
+      ok: false,
+      code: 'full',
+      message: 'Phòng đã đủ 2 người chơi.',
+    };
+  }
+  return { ok: true };
+}
+
+export function isPeerTimedOut(
+  lastSeenAt: number | null | undefined,
+  hiddenAt: number | null | undefined,
+  nowMs: number,
+): { timedOut: boolean; reason: 'hidden' | 'stale' | null } {
+  if (typeof hiddenAt === 'number' && nowMs - hiddenAt > HIDDEN_GRACE_MS) {
+    return { timedOut: true, reason: 'hidden' };
+  }
+  if (typeof lastSeenAt === 'number' && nowMs - lastSeenAt > STALE_SEEN_MS) {
+    return { timedOut: true, reason: 'stale' };
+  }
+  return { timedOut: false, reason: null };
+}
+
+export function appendChatMessage(
+  messages: ReadonlyArray<ChatMessage>,
+  next: ChatMessage,
+  maxLen = CHAT_MAX_MESSAGES,
+): ChatMessage[] {
+  const cleanedText = next.text.trim().slice(0, CHAT_MAX_LENGTH);
+  if (!cleanedText) return [...messages].slice(-maxLen);
+  const sanitized: ChatMessage = {
+    id: next.id,
+    senderUid: next.senderUid,
+    senderName: next.senderName.trim().slice(0, 24) || 'Kỳ thủ',
+    text: cleanedText,
+    createdAt: next.createdAt,
+  };
+  return [...messages, sanitized].slice(-maxLen);
+}
+
+type RestFieldValue =
+  | { stringValue: string }
+  | { integerValue: string }
+  | { nullValue: null };
+
+export function buildFirestoreRestPatchBody(
+  fields: Record<string, string | number | null | undefined>,
+): { fields: Record<string, RestFieldValue> } {
+  const encoded: Record<string, RestFieldValue> = {};
+  for (const [key, val] of Object.entries(fields)) {
+    if (val === undefined) continue;
+    if (val === null) {
+      encoded[key] = { nullValue: null };
+    } else if (typeof val === 'string') {
+      encoded[key] = { stringValue: val };
+    } else if (Number.isFinite(val)) {
+      encoded[key] = { integerValue: String(Math.floor(val)) };
+    }
+  }
+  return { fields: encoded };
 }

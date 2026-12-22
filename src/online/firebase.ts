@@ -2,6 +2,7 @@ import { getApp, getApps, initializeApp, type FirebaseApp } from 'firebase/app';
 import {
   getAuth,
   onAuthStateChanged,
+  onIdTokenChanged,
   signInAnonymously,
   type Auth,
   type User,
@@ -23,6 +24,8 @@ const DISPLAY_NAME_KEY = 'ky_dao_online_name';
 let appInstance: FirebaseApp | null = null;
 let authInstance: Auth | null = null;
 let dbInstance: Firestore | null = null;
+let cachedIdToken: string | null = null;
+let tokenListenerAttached = false;
 
 function getFirebaseApp(): FirebaseApp {
   if (!appInstance) {
@@ -35,7 +38,28 @@ export function getOnlineAuth(): Auth {
   if (!authInstance) {
     authInstance = getAuth(getFirebaseApp());
   }
+  if (!tokenListenerAttached) {
+    tokenListenerAttached = true;
+    onIdTokenChanged(authInstance, (user) => {
+      if (!user) {
+        cachedIdToken = null;
+        return;
+      }
+      void user
+        .getIdToken()
+        .then((token) => {
+          cachedIdToken = token;
+        })
+        .catch(() => {
+          // Keep last valid token if refresh fails offline
+        });
+    });
+  }
   return authInstance;
+}
+
+export function getCachedIdToken(): string | null {
+  return cachedIdToken;
 }
 
 export function getOnlineDb(): Firestore {
@@ -93,6 +117,12 @@ export async function ensureAnonymousAuth(
   if (!user) {
     const cred = await signInAnonymously(auth);
     user = cred.user;
+  }
+
+  try {
+    cachedIdToken = await user.getIdToken();
+  } catch {
+    // Token cache is best-effort for keepalive requests
   }
 
   const trimmed = requestedDisplayName?.trim().slice(0, 24) ?? '';

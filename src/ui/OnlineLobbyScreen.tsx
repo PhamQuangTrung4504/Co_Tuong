@@ -19,6 +19,7 @@ import {
   IconLink,
   IconPlay,
   IconUsers,
+  IconUserX,
   IconWifi,
 } from './Icons';
 import styles from './OnlineLobbyScreen.module.css';
@@ -40,6 +41,8 @@ export function OnlineLobbyScreen() {
   const createNewRoom = useOnlineStore((s) => s.createNewRoom);
   const joinExistingRoom = useOnlineStore((s) => s.joinExistingRoom);
   const cancelWaitingRoom = useOnlineStore((s) => s.cancelWaitingRoom);
+  const kickCurrentGuest = useOnlineStore((s) => s.kickCurrentGuest);
+  const uid = useOnlineStore((s) => s.uid);
 
   const [tab, setTab] = useState<'create' | 'join'>(initialTab);
   const [hostColor, setHostColor] = useState<OnlineColor>('red');
@@ -167,6 +170,17 @@ export function OnlineLobbyScreen() {
             </div>
 
             <div className={styles.waitingFooter}>
+              {uid && room.hostUid === uid && room.guestUid ? (
+                <button
+                  type="button"
+                  className={`${btn.btn} ${btn.dangerSoft}`}
+                  onClick={() => void kickCurrentGuest()}
+                  data-testid="lobby-kick-guest-btn"
+                >
+                  <IconUserX size={15} />
+                  <span>Đá khỏi phòng</span>
+                </button>
+              ) : null}
               <button
                 type="button"
                 className={`${btn.btn} ${btn.dangerSoft}`}

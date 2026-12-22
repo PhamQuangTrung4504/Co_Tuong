@@ -397,8 +397,7 @@
   position: absolute;
   inset: 0;
   z-index: 14;
-  background: rgba(14, 10, 6, 0.62);
-  backdrop-filter: blur(4px);
+  background: rgba(14, 10, 6, 0.34);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -733,7 +732,7 @@
     position: fixed;
     inset: 0;
     z-index: 30;
-    background: rgba(10, 8, 5, 0.56);
+    background: rgba(10, 8, 5, 0.24);
   }
 
   .historySection,
@@ -927,7 +926,7 @@
     position: fixed;
     inset: 0;
     z-index: 30;
-    background: rgba(10, 8, 5, 0.56);
+    background: rgba(10, 8, 5, 0.24);
   }
 
   .historySection,

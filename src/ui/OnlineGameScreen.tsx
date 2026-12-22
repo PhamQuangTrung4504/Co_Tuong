@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { getPlayerEmblemUrl, preloadPieceArtAssets } from '../assets/game/pieceArtCatalog';
-import { useOnlineStore, getOnlineResultSummary } from '../online/onlineStore';
+import { getOnlineResultSummary, useOnlineStore } from '../online/onlineStore';
 import {
   buildInviteUrl,
   formatMatchResultReason,
@@ -25,19 +25,24 @@ import {
   IconInfo,
   IconLink,
   IconList,
+  IconMessageSquare,
   IconMore,
+  IconSettings,
   IconShieldAlert,
   IconTrash,
   IconTrophy,
+  IconUserX,
   IconVolumeOff,
   IconVolumeOn,
   IconWarning,
 } from './Icons';
 import { MoveHistory } from './MoveHistory';
+import { OnlineChatPanel } from './OnlineChatPanel';
 import onlineStyles from './OnlineGameScreen.module.css';
 import { SceneryBackdrop } from './SceneryBackdrop';
 
-type MobileDrawer = 'none' | 'history' | 'more';
+type MobileDrawer = 'none' | 'history' | 'chat' | 'more';
+type DesktopSideTab = 'history' | 'chat';
 
 function useCompactTrayMode(): boolean {
   const [compact, setCompact] = useState(() => {
@@ -59,6 +64,7 @@ function useCompactTrayMode(): boolean {
 export function OnlineGameScreen() {
   const boardHostRef = useRef<HTMLDivElement | null>(null);
   const [drawer, setDrawer] = useState<MobileDrawer>('none');
+  const [desktopTab, setDesktopTab] = useState<DesktopSideTab>('history');
   const [copiedLink, setCopiedLink] = useState(false);
   const compactTray = useCompactTrayMode();
 
@@ -66,6 +72,7 @@ export function OnlineGameScreen() {
   const toggleSound = useGameStore((s) => s.toggleSound);
   const toggleCameraAngle = useGameStore((s) => s.toggleCameraAngle);
   const setRulesOpen = useGameStore((s) => s.setRulesOpen);
+  const setSettingsOpen = useGameStore((s) => s.setSettingsOpen);
 
   const uid = useOnlineStore((s) => s.uid);
   const displayName = useOnlineStore((s) => s.displayName);
@@ -86,8 +93,14 @@ export function OnlineGameScreen() {
   const errorMessage = useOnlineStore((s) => s.errorMessage);
   const connectionLost = useOnlineStore((s) => s.connectionLost);
   const confirmResignOpen = useOnlineStore((s) => s.confirmResignOpen);
+  const confirmKickOpen = useOnlineStore((s) => s.confirmKickOpen);
   const clockSnapshot = useOnlineStore((s) => s.clockSnapshot);
   const isSubmittingMove = useOnlineStore((s) => s.isSubmittingMove);
+  const chatMessages = useOnlineStore((s) => s.chatMessages);
+  const unreadChatCount = useOnlineStore((s) => s.unreadChatCount);
+  const lastChatSentAt = useOnlineStore((s) => s.lastChatSentAt);
+  const peerDisconnected = useOnlineStore((s) => s.peerDisconnected);
+  const peerDisconnectReason = useOnlineStore((s) => s.peerDisconnectReason);
 
   const attachRenderer = useOnlineStore((s) => s.attachRenderer);
   const handleSquareSelect = useOnlineStore((s) => s.handleSquareSelect);
@@ -96,9 +109,14 @@ export function OnlineGameScreen() {
   const handleLockedBoardClick = useOnlineStore((s) => s.handleLockedBoardClick);
   const dismissWarning = useOnlineStore((s) => s.dismissWarning);
   const setConfirmResignOpen = useOnlineStore((s) => s.setConfirmResignOpen);
+  const setConfirmKickOpen = useOnlineStore((s) => s.setConfirmKickOpen);
+  const setChatOpen = useOnlineStore((s) => s.setChatOpen);
+  const sendChat = useOnlineStore((s) => s.sendChat);
   const sendDrawOffer = useOnlineStore((s) => s.sendDrawOffer);
   const respondDraw = useOnlineStore((s) => s.respondDraw);
   const resignMatch = useOnlineStore((s) => s.resignMatch);
+  const kickCurrentGuest = useOnlineStore((s) => s.kickCurrentGuest);
+  const resolveDisconnectedGuest = useOnlineStore((s) => s.resolveDisconnectedGuest);
   const leaveMatch = useOnlineStore((s) => s.leaveMatch);
 
   useEffect(() => {
@@ -124,8 +142,15 @@ export function OnlineGameScreen() {
     handlePieceHover,
   ]);
 
+  // Synchronize chat-open state to reset unread counter whenever chat is visible
+  useEffect(() => {
+    const isVisible = compactTray ? drawer === 'chat' : desktopTab === 'chat';
+    setChatOpen(isVisible);
+  }, [compactTray, drawer, desktopTab, setChatOpen]);
+
   const effectiveMyColor = myColor ?? 'w';
   const opponentColor = oppositeColor(effectiveMyColor);
+  const isHost = Boolean(uid && room && room.hostUid === uid);
   const isPlaying = match?.result.status === 'playing';
   const isMyTurn = Boolean(isPlaying && myColor !== null && turn === myColor);
   const isOpponentTurn = Boolean(isPlaying && turn === opponentColor);
@@ -139,6 +164,15 @@ export function OnlineGameScreen() {
   const myDrawOfferSent = Boolean(isPlaying && match?.drawOfferBy && uid && match.drawOfferBy === uid);
 
   const closeDrawer = () => setDrawer('none');
+
+  const openModalExclusive = (action: () => void) => {
+    closeDrawer();
+    setConfirmResignOpen(false);
+    setConfirmKickOpen(false);
+    setRulesOpen(false);
+    setSettingsOpen(false);
+    action();
+  };
 
   const handleCopyInvite = async () => {
     if (!roomId) return;
@@ -183,8 +217,19 @@ export function OnlineGameScreen() {
                 {isOpponentTurn ? (
                   <span className={styles.thinkingBadge}>
                     <span className={styles.pulseDot} aria-hidden="true" />
-                    <span>Đang suy nghĩ…</span>
+                    <span>Đang chờ đối thủ đi…</span>
                   </span>
+                ) : null}
+                {isHost && room?.guestUid ? (
+                  <button
+                    type="button"
+                    className={onlineStyles.kickQuickBtn}
+                    onClick={() => openModalExclusive(() => setConfirmKickOpen(true))}
+                    data-testid="online-kick-quick-btn"
+                  >
+                    <IconUserX size={12} />
+                    <span>Đá khỏi phòng</span>
+                  </button>
                 ) : null}
               </div>
               <div className={styles.subRow}>
@@ -219,7 +264,31 @@ export function OnlineGameScreen() {
         <div className={styles.boardStage}>
           <div className={styles.canvasHost} ref={boardHostRef} data-testid="online-board-host" />
 
-          {incomingDrawOffer ? (
+          {isHost && peerDisconnected && isPlaying ? (
+            <div
+              className={onlineStyles.disconnectBanner}
+              role="alert"
+              data-testid="peer-disconnect-banner"
+            >
+              <span>{peerDisconnectReason ?? 'Đối thủ đã rời tab / mất kết nối'}.</span>
+              <div className={onlineStyles.drawActions}>
+                <button
+                  type="button"
+                  className={`${btn.btn} ${btn.sm} ${btn.gold}`}
+                  onClick={() => void resolveDisconnectedGuest('wait_new')}
+                >
+                  Mời ra &amp; Chờ người mới
+                </button>
+                <button
+                  type="button"
+                  className={`${btn.btn} ${btn.sm} ${btn.primary}`}
+                  onClick={() => void resolveDisconnectedGuest('claim_win')}
+                >
+                  Xử thắng &amp; Kết thúc
+                </button>
+              </div>
+            </div>
+          ) : incomingDrawOffer ? (
             <div className={onlineStyles.drawBanner} role="dialog" data-testid="incoming-draw-banner">
               <span>Đối thủ gửi lời đề nghị hòa. Bạn có đồng ý?</span>
               <div className={onlineStyles.drawActions}>
@@ -280,7 +349,7 @@ export function OnlineGameScreen() {
             </div>
           ) : null}
 
-          {inCheck && isPlaying && !warningAlert && !incomingDrawOffer ? (
+          {inCheck && isPlaying && !warningAlert && !incomingDrawOffer && !(isHost && peerDisconnected) ? (
             <div className={styles.checkBanner} role="status">
               <IconShieldAlert size={16} />
               <span>CHIẾU TƯỚNG</span>
@@ -383,13 +452,81 @@ export function OnlineGameScreen() {
           </div>
 
           <div className={styles.sideBody}>
-            <div
-              className={`${styles.historySection} ${
-                drawer === 'history' ? styles.sheetOpen : ''
-              }`}
-            >
-              <MoveHistory moves={moveHistory} onCloseMobile={closeDrawer} />
+            <div className={onlineStyles.desktopTabBar}>
+              <div className={onlineStyles.sideTabRow} role="tablist" aria-label="Bảng bên phải">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={desktopTab === 'history'}
+                  className={`${onlineStyles.sideTabBtn} ${
+                    desktopTab === 'history' ? onlineStyles.sideTabActive : ''
+                  }`}
+                  onClick={() => setDesktopTab('history')}
+                >
+                  <IconList size={14} />
+                  <span>Lịch sử</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={desktopTab === 'chat'}
+                  className={`${onlineStyles.sideTabBtn} ${
+                    desktopTab === 'chat' ? onlineStyles.sideTabActive : ''
+                  }`}
+                  onClick={() => setDesktopTab('chat')}
+                  data-testid="online-desktop-chat-tab"
+                >
+                  <IconMessageSquare size={14} />
+                  <span>Chat</span>
+                  {unreadChatCount > 0 && desktopTab !== 'chat' ? (
+                    <span className={onlineStyles.unreadBadge}>{unreadChatCount}</span>
+                  ) : null}
+                </button>
+              </div>
             </div>
+
+            {!compactTray && desktopTab === 'history' ? (
+              <div className={onlineStyles.desktopOnlyTab}>
+                <MoveHistory moves={moveHistory} />
+              </div>
+            ) : null}
+
+            {!compactTray && desktopTab === 'chat' ? (
+              <div className={onlineStyles.desktopOnlyTab}>
+                <OnlineChatPanel
+                  messages={chatMessages}
+                  myUid={uid}
+                  lastSentAt={lastChatSentAt}
+                  onSend={(text) => void sendChat(text)}
+                />
+              </div>
+            ) : null}
+
+            {compactTray ? (
+              <>
+                <div
+                  className={`${styles.historySection} ${
+                    drawer === 'history' ? styles.sheetOpen : ''
+                  }`}
+                >
+                  <MoveHistory moves={moveHistory} onCloseMobile={closeDrawer} />
+                </div>
+
+                <div
+                  className={`${onlineStyles.chatSection} ${
+                    drawer === 'chat' ? onlineStyles.chatSheetOpen : ''
+                  }`}
+                >
+                  <OnlineChatPanel
+                    messages={chatMessages}
+                    myUid={uid}
+                    lastSentAt={lastChatSentAt}
+                    onSend={(text) => void sendChat(text)}
+                    onCloseMobile={closeDrawer}
+                  />
+                </div>
+              </>
+            ) : null}
 
             <div
               className={`${styles.secondarySheet} ${
@@ -426,16 +563,25 @@ export function OnlineGameScreen() {
                 <button
                   type="button"
                   className={`${btn.btn} ${btn.dangerSoft} ${styles.actionBtn}`}
-                  onClick={() => {
-                    closeDrawer();
-                    setConfirmResignOpen(true);
-                  }}
+                  onClick={() => openModalExclusive(() => setConfirmResignOpen(true))}
                   disabled={!isPlaying}
                   data-testid="online-resign-btn"
                 >
                   <IconFlag size={15} />
                   <span>Đầu hàng</span>
                 </button>
+
+                {isHost && room?.guestUid ? (
+                  <button
+                    type="button"
+                    className={`${btn.btn} ${btn.dangerSoft} ${styles.actionBtn} ${styles.resignSpan}`}
+                    onClick={() => openModalExclusive(() => setConfirmKickOpen(true))}
+                    data-testid="online-kick-btn"
+                  >
+                    <IconUserX size={15} />
+                    <span>Đá khỏi phòng</span>
+                  </button>
+                ) : null}
               </div>
 
               <div className={styles.utilityRow}>
@@ -458,10 +604,15 @@ export function OnlineGameScreen() {
                 <button
                   type="button"
                   className={`${btn.btn} ${btn.sm} ${btn.secondary} ${styles.utilBtn}`}
-                  onClick={() => {
-                    closeDrawer();
-                    setRulesOpen(true);
-                  }}
+                  onClick={() => openModalExclusive(() => setSettingsOpen(true))}
+                >
+                  <IconSettings size={14} />
+                  <span>Cài đặt</span>
+                </button>
+                <button
+                  type="button"
+                  className={`${btn.btn} ${btn.sm} ${btn.secondary} ${styles.utilBtn}`}
+                  onClick={() => openModalExclusive(() => setRulesOpen(true))}
                 >
                   <IconBook size={14} />
                   <span>Luật chơi</span>
@@ -469,7 +620,10 @@ export function OnlineGameScreen() {
                 <button
                   type="button"
                   className={`${btn.btn} ${btn.sm} ${btn.secondary} ${styles.utilBtn}`}
-                  onClick={() => void leaveMatch({ cleanup: !isPlaying })}
+                  onClick={() => {
+                    closeDrawer();
+                    void leaveMatch({ cleanup: !isPlaying });
+                  }}
                   data-testid="online-leave-btn"
                 >
                   <IconArrowLeft size={14} />
@@ -492,6 +646,22 @@ export function OnlineGameScreen() {
               <button
                 type="button"
                 className={`${btn.btn} ${btn.secondary} ${styles.actionBtn} ${styles.mobileOnlyBtn} ${
+                  onlineStyles.dockBtnWrap
+                } ${drawer === 'chat' ? styles.mobileBtnActive : ''}`}
+                onClick={() => setDrawer((d) => (d === 'chat' ? 'none' : 'chat'))}
+                data-testid="online-mobile-chat-btn"
+              >
+                <IconMessageSquare size={15} />
+                <span>Chat</span>
+                {unreadChatCount > 0 && drawer !== 'chat' ? (
+                  <span className={`${onlineStyles.unreadBadge} ${onlineStyles.dockBadge}`}>
+                    {unreadChatCount}
+                  </span>
+                ) : null}
+              </button>
+              <button
+                type="button"
+                className={`${btn.btn} ${btn.secondary} ${styles.actionBtn} ${styles.mobileOnlyBtn} ${
                   drawer === 'more' ? styles.mobileBtnActive : ''
                 }`}
                 onClick={() => setDrawer((d) => (d === 'more' ? 'none' : 'more'))}
@@ -504,9 +674,53 @@ export function OnlineGameScreen() {
         </aside>
       </div>
 
+      {/* Kick Confirmation */}
+      {confirmKickOpen ? (
+        <div
+          className={onlineStyles.modalBackdrop}
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setConfirmKickOpen(false);
+          }}
+        >
+          <div className={onlineStyles.modalCard}>
+            <h2 className={onlineStyles.modalTitle}>Đá người chơi khỏi phòng?</h2>
+            <p className={onlineStyles.modalSub}>
+              Đối thủ sẽ bị mời ra khỏi bàn và không thể vào lại phòng này. Phòng sẽ quay về trạng
+              thái chờ đối thủ mới.
+            </p>
+            <div className={onlineStyles.confirmRow}>
+              <button
+                type="button"
+                className={`${btn.btn} ${btn.secondary}`}
+                onClick={() => setConfirmKickOpen(false)}
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                className={`${btn.btn} ${btn.dangerSoft}`}
+                onClick={() => void kickCurrentGuest()}
+                data-testid="confirm-online-kick-btn"
+              >
+                Đá khỏi phòng
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       {/* Resign Confirmation */}
       {confirmResignOpen ? (
-        <div className={onlineStyles.modalBackdrop} role="dialog" aria-modal="true">
+        <div
+          className={onlineStyles.modalBackdrop}
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setConfirmResignOpen(false);
+          }}
+        >
           <div className={onlineStyles.modalCard}>
             <h2 className={onlineStyles.modalTitle}>Xác nhận đầu hàng?</h2>
             <p className={onlineStyles.modalSub}>
@@ -535,7 +749,12 @@ export function OnlineGameScreen() {
 
       {/* Match Result Modal */}
       {resultSummary && match ? (
-        <div className={onlineStyles.modalBackdrop} role="dialog" aria-modal="true" data-testid="online-result-modal">
+        <div
+          className={onlineStyles.modalBackdrop}
+          role="dialog"
+          aria-modal="true"
+          data-testid="online-result-modal"
+        >
           <div className={onlineStyles.modalCard}>
             <div
               className={`${onlineStyles.resultIcon} ${

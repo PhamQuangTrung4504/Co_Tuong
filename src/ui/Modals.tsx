@@ -120,7 +120,15 @@ export function Modals() {
   return (
     <>
       {confirmModal ? (
-        <div className={styles.backdrop} role="dialog" aria-modal="true" data-testid="confirm-modal">
+        <div
+          className={styles.backdrop}
+          role="dialog"
+          aria-modal="true"
+          data-testid="confirm-modal"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setConfirmModal(null);
+          }}
+        >
           <div className={styles.modal}>
             <div className={styles.ribbonHeader}>
               <span className={styles.ribbonIcon}>
@@ -216,7 +224,15 @@ export function Modals() {
       ) : null}
 
       {settingsOpen ? (
-        <div className={styles.backdrop} role="dialog" aria-modal="true" data-testid="settings-modal">
+        <div
+          className={styles.backdrop}
+          role="dialog"
+          aria-modal="true"
+          data-testid="settings-modal"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setSettingsOpen(false);
+          }}
+        >
           <div className={`${styles.modal} ${styles.modalWide}`}>
             <div className={styles.ribbonHeader}>
               <span className={styles.ribbonIcon}>
