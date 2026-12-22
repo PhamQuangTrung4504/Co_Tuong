@@ -1,0 +1,114 @@
+KY DAO — MASTER GENERAL ART PRODUCTION SPEC
+Version: 1.0
+Scope: Red General (帥) and Black General (將) only.
+Purpose: Produce two genuinely hand-authored Photoshop master assets before extending the art direction to the remaining twelve piece types.
+
+IMPORTANT
+- Existing PSD files in art-source/psd are layered programmatic composites, not proof of hand-painted Photoshop work.
+- Do not describe generated or scripted layers as manually painted.
+- The two master General assets must be designed and refined inside Adobe Photoshop by an artist, with editable named layers.
+- If Photoshop is unavailable, stop the manual-art stage and report the limitation. Do not replace the artwork with more Canvas drawing, Pillow drawing, SVG paths or procedural gradients.
+- Keep the existing production assets as fallback until the new Photoshop exports pass the review checklist.
+
+ART DIRECTION
+Create a premium, physically believable Xiangqi General piece. Reference real wooden/ivory Xiangqi pieces, not coins, poker chips, buttons or plastic game tokens.
+
+The two pieces share the same physical construction:
+- A stable turned wooden foot with a visible bottom chamfer.
+- A substantial but restrained sidewall.
+- A softly rounded shoulder transitioning into the face seat.
+- One refined top rim, not several concentric black rings.
+- A warm ivory face with subtle natural grain.
+- One accurate, centered Chinese character.
+- No gold-metal rings, no thick black outline, no fake glow, no plastic gloss.
+
+RED GENERAL
+- Sidewall: deep cinnabar / red-brown lacquered wood, natural wood grain visible.
+- Face: warm ivory, satin-matte.
+- Character: 帥, deep vermilion ink, sharp and centered.
+- Identity must remain clear at normal game viewing size.
+
+BLACK GENERAL
+- Sidewall: dark walnut / ebony-brown wood, not crushed black.
+- Face: same ivory family as Red.
+- Character: 將, deep pine-soot ink, sharp and centered.
+- Keep highlights and grain visible on the dark sidewall.
+
+PHOTOSHOP MASTER DOCUMENTS
+Create:
+- art-source/psd/master-general-red.psd
+- art-source/psd/master-general-black.psd
+
+Each PSD must be a genuinely editable document, RGB, 8-bit minimum, square 2048 x 2048 face artwork plus clearly named layer groups. Keep the source layers non-destructive.
+
+Recommended layer groups:
+1. FACE / Ivory base
+2. FACE / Natural grain
+3. FACE / Recessed surface
+4. FACE / Carved seating edge
+5. INK / Character base
+6. INK / Character edge detail
+7. INK / Fine print texture
+8. LIGHT / Upper-left highlight
+9. MATERIAL / Roughness reference
+10. MASK / Safe circular boundary
+
+Create matching sidewall material documents or clearly separated sidewall groups for each color:
+- Red sidewall albedo
+- Black sidewall albedo
+- Shared sidewall normal source
+- Shared sidewall roughness source
+
+Do not rasterize the only editable copy of the character or material layers. Preserve a live text or vector source layer for the exact glyph where licensing permits, plus the final painted/inked appearance layer.
+
+RUNTIME EXPORTS
+Export the following PNGs into:
+art-source/master-general/photoshop/exports/
+
+Required files:
+- red-face-albedo.png       2048 x 2048
+- black-face-albedo.png     2048 x 2048
+- red-sidewall-albedo.png   2048 x 1024
+- black-sidewall-albedo.png 2048 x 1024
+- sidewall-normal.png       2048 x 1024
+- sidewall-roughness.png    2048 x 1024
+- face-normal.png           2048 x 2048
+- face-roughness.png        2048 x 2048
+
+Color/albedo exports must be sRGB. Normal maps must use OpenGL tangent-space convention (+Y up). Roughness maps must be grayscale, where white is rough and black is smooth. Do not bake lighting or cast shadows into normal/roughness maps.
+
+The PNG exports are inputs to the importer. The importer must not draw, retouch, recolor, sharpen or synthesize artwork. It may only validate, resize to the runtime contract if necessary with a documented filter, and encode lossless runtime files.
+
+RUNTIME DESTINATIONS
+- public/assets/game/pieces/master-general/face-red.webp
+- public/assets/game/pieces/master-general/face-black.webp
+- public/assets/game/pieces/master-general/body-red-albedo.webp
+- public/assets/game/pieces/master-general/body-black-albedo.webp
+- public/assets/game/pieces/master-general/body-normal.png
+- public/assets/game/pieces/master-general/body-roughness.png
+- public/assets/game/pieces/master-general/face-normal.png
+- public/assets/game/pieces/master-general/face-roughness.png
+
+REVIEW RENDERS
+Render each piece using the exact production Three.js geometry and materials:
+- Orthographic top view.
+- Default gameplay view.
+- Three-quarter product view.
+- Low side view showing foot and sidewall.
+
+Review on neutral light and dark backgrounds. Keep the full piece inside the frame. Use sharp focus and no depth-of-field blur.
+
+APPROVAL GATE
+Do not apply the new master materials to the whole set. Only Red and Black Generals use them until approval.
+
+A human review must confirm:
+- Both pieces look like the same physical product.
+- The foot, sidewall, shoulder, rim and face are distinguishable.
+- No plastic or coin-like appearance.
+- No thick artificial black rings.
+- 帥 and 將 are accurate, centered and readable at normal board scale.
+- Red and Black materials are equally refined.
+- The pieces remain clear in flat and 2.5D camera modes.
+- Capture-flight and tray sprites use the same approved artwork.
+
+Only after both General pieces pass should the workflow be expanded to the other piece types.

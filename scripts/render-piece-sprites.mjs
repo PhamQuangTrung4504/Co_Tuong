@@ -50,14 +50,14 @@ try {
   await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
 
   const jobs = [
-    { out: 'w-k', side: 'w', faceUrl: '/public/assets/game/pieces/red-k.webp', isBack: false },
+    { out: 'w-k', side: 'w', faceUrl: '/public/assets/game/pieces/master-general/face-red.webp', isBack: false, masterGeneral: true },
     { out: 'w-a', side: 'w', faceUrl: '/public/assets/game/pieces/red-a.webp', isBack: false },
     { out: 'w-b', side: 'w', faceUrl: '/public/assets/game/pieces/red-b.webp', isBack: false },
     { out: 'w-n', side: 'w', faceUrl: '/public/assets/game/pieces/red-n.webp', isBack: false },
     { out: 'w-r', side: 'w', faceUrl: '/public/assets/game/pieces/red-r.webp', isBack: false },
     { out: 'w-c', side: 'w', faceUrl: '/public/assets/game/pieces/red-c.webp', isBack: false },
     { out: 'w-p', side: 'w', faceUrl: '/public/assets/game/pieces/red-p.webp', isBack: false },
-    { out: 'b-k', side: 'b', faceUrl: '/public/assets/game/pieces/black-k.webp', isBack: false },
+    { out: 'b-k', side: 'b', faceUrl: '/public/assets/game/pieces/master-general/face-black.webp', isBack: false, masterGeneral: true },
     { out: 'b-a', side: 'b', faceUrl: '/public/assets/game/pieces/black-a.webp', isBack: false },
     { out: 'b-b', side: 'b', faceUrl: '/public/assets/game/pieces/black-b.webp', isBack: false },
     { out: 'b-n', side: 'b', faceUrl: '/public/assets/game/pieces/black-n.webp', isBack: false },
@@ -114,13 +114,22 @@ try {
         );
       });
 
-    const [bodyRed, bodyBlack, bodyNormal, bodyRough, faceNormal, faceRough] = await Promise.all([
+    const [
+      bodyRed, bodyBlack, bodyNormal, bodyRough, faceNormal, faceRough,
+      kingBodyRed, kingBodyBlack, kingBodyNormal, kingBodyRough, kingFaceNormal, kingFaceRough,
+    ] = await Promise.all([
       loadTex('/public/assets/game/pieces/body-red-albedo.webp', true),
       loadTex('/public/assets/game/pieces/body-black-albedo.webp', true),
       loadTex('/public/assets/game/pieces/body-normal.png', false),
       loadTex('/public/assets/game/pieces/body-roughness.png', false),
       loadTex('/public/assets/game/pieces/face-normal.png', false),
       loadTex('/public/assets/game/pieces/face-roughness.png', false),
+      loadTex('/public/assets/game/pieces/master-general/body-red-albedo.webp', true),
+      loadTex('/public/assets/game/pieces/master-general/body-black-albedo.webp', true),
+      loadTex('/public/assets/game/pieces/master-general/body-normal.png', false),
+      loadTex('/public/assets/game/pieces/master-general/body-roughness.png', false),
+      loadTex('/public/assets/game/pieces/master-general/face-normal.png', false),
+      loadTex('/public/assets/game/pieces/master-general/face-roughness.png', false),
     ]);
     for (const t of [bodyRed, bodyBlack, bodyNormal, bodyRough]) {
       t.wrapS = THREE.RepeatWrapping;
@@ -165,21 +174,40 @@ try {
         metalness: 0.02,
       }),
     };
+    const kingRimMats = {
+      w: new THREE.MeshStandardMaterial({
+        map: kingBodyRed,
+        normalMap: kingBodyNormal,
+        normalScale: new THREE.Vector2(0.38, 0.38),
+        roughnessMap: kingBodyRough,
+        roughness: 0.68,
+        metalness: 0,
+      }),
+      b: new THREE.MeshStandardMaterial({
+        map: kingBodyBlack,
+        normalMap: kingBodyNormal,
+        normalScale: new THREE.Vector2(0.38, 0.38),
+        roughnessMap: kingBodyRough,
+        roughness: 0.68,
+        metalness: 0,
+      }),
+    };
 
     const output = [];
     for (const item of items) {
       const faceTex = await loadTex(item.faceUrl, true);
+      const isMasterGeneral = item.masterGeneral === true;
       const faceMat = new THREE.MeshStandardMaterial({
         map: faceTex,
-        normalMap: faceNormal,
-        normalScale: new THREE.Vector2(item.isBack ? 0.28 : 0.42, item.isBack ? 0.28 : 0.42),
-        roughnessMap: item.isBack ? null : faceRough,
-        roughness: item.isBack ? 0.46 : 0.52,
+        normalMap: isMasterGeneral ? kingFaceNormal : faceNormal,
+        normalScale: new THREE.Vector2(item.isBack ? 0.28 : 0.34, item.isBack ? 0.28 : 0.34),
+        roughnessMap: item.isBack ? null : (isMasterGeneral ? kingFaceRough : faceRough),
+        roughness: item.isBack ? 0.46 : (isMasterGeneral ? 0.64 : 0.52),
         metalness: item.isBack ? 0.03 : 0.0,
       });
 
       const grp = new THREE.Group();
-      const body = new THREE.Mesh(bodyGeo, rimMats[item.side]);
+      const body = new THREE.Mesh(bodyGeo, isMasterGeneral ? kingRimMats[item.side] : rimMats[item.side]);
       const cap = new THREE.Mesh(capGeo, faceMat);
       cap.rotation.x = -Math.PI / 2;
       cap.position.y = halfH - 0.0115;

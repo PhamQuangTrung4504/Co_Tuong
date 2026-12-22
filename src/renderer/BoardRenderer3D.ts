@@ -661,6 +661,9 @@ export class BoardRenderer3D {
         const matKey = `${payload.flipReveal.color}-${payload.flipReveal.revealedType}`;
         const faceMat = this.pieceAssets.faceMaterials[matKey];
         if (faceMat) moving.topCap.material = faceMat;
+        moving.body.material = payload.flipReveal.revealedType === 'k'
+          ? this.pieceAssets.kingRimMaterials[payload.flipReveal.color]
+          : this.pieceAssets.rimMaterials[payload.flipReveal.color];
         moving.revealed = true;
         moving.displayType = payload.flipReveal.revealedType;
       }
@@ -703,6 +706,9 @@ export class BoardRenderer3D {
       if (faceMat) {
         moving.topCap.material = faceMat;
       }
+      moving.body.material = payload.flipReveal.revealedType === 'k'
+        ? this.pieceAssets.kingRimMaterials[payload.flipReveal.color]
+        : this.pieceAssets.rimMaterials[payload.flipReveal.color];
       moving.revealed = true;
       moving.displayType = payload.flipReveal.revealedType;
       hooks?.onFlip?.();

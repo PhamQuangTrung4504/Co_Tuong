@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {
   getBanqiBackTextureUrl,
   getPieceFaceTextureUrl,
+  MASTER_GENERAL_ASSET_URLS,
   PIECE_MATERIAL_MAPS,
   PIECE_TYPES,
 } from '../assets/game/pieceArtCatalog';
@@ -18,6 +19,7 @@ export interface PieceVisualAssets {
   shadowGeometry: THREE.PlaneGeometry;
   shadowTexture: THREE.CanvasTexture;
   rimMaterials: Record<Color, THREE.MeshStandardMaterial>;
+  kingRimMaterials: Record<Color, THREE.MeshStandardMaterial>;
   faceMaterials: Record<string, THREE.MeshStandardMaterial>;
   backMaterials: Record<Color, THREE.MeshStandardMaterial>;
   dispose(): void;
@@ -78,6 +80,15 @@ export function createPieceVisualAssets(
   const faceNormal = track(PIECE_MATERIAL_MAPS.faceNormal, { isColor: false });
   const faceRoughness = track(PIECE_MATERIAL_MAPS.faceRoughness, { isColor: false });
 
+  // Master Generals have independent material maps so their hand-painted
+  // artwork can be refined without changing the other twelve piece designs.
+  const kingRedBodyTex = track(MASTER_GENERAL_ASSET_URLS.bodyAlbedo.w, { isColor: true, repeat: true });
+  const kingBlackBodyTex = track(MASTER_GENERAL_ASSET_URLS.bodyAlbedo.b, { isColor: true, repeat: true });
+  const kingBodyNormal = track(MASTER_GENERAL_ASSET_URLS.bodyNormal, { isColor: false, repeat: true });
+  const kingBodyRoughness = track(MASTER_GENERAL_ASSET_URLS.bodyRoughness, { isColor: false, repeat: true });
+  const kingFaceNormal = track(MASTER_GENERAL_ASSET_URLS.faceNormal, { isColor: false });
+  const kingFaceRoughness = track(MASTER_GENERAL_ASSET_URLS.faceRoughness, { isColor: false });
+
   const rimMaterials: Record<Color, THREE.MeshStandardMaterial> = {
     w: new THREE.MeshStandardMaterial({
       map: redBodyTex,
@@ -97,17 +108,38 @@ export function createPieceVisualAssets(
     }),
   };
 
-  // Studio-lit satin porcelain-ivory faces keep Hanzi sharp while showing real carved bevel depth
+  const kingRimMaterials: Record<Color, THREE.MeshStandardMaterial> = {
+    w: new THREE.MeshStandardMaterial({
+      map: kingRedBodyTex,
+      normalMap: kingBodyNormal,
+      normalScale: new THREE.Vector2(0.38, 0.38),
+      roughnessMap: kingBodyRoughness,
+      roughness: 0.68,
+      metalness: 0.0,
+    }),
+    b: new THREE.MeshStandardMaterial({
+      map: kingBlackBodyTex,
+      normalMap: kingBodyNormal,
+      normalScale: new THREE.Vector2(0.38, 0.38),
+      roughnessMap: kingBodyRoughness,
+      roughness: 0.68,
+      metalness: 0.0,
+    }),
+  };
+
+  // Master General faces have an independent PBR finish; all other pieces retain
+  // the shared production material maps until their own artwork is approved.
   const faceMaterials: Record<string, THREE.MeshStandardMaterial> = {};
   for (const color of ['w', 'b'] as const) {
     for (const type of PIECE_TYPES) {
+      const isMasterGeneral = type === 'k';
       const tex = track(getPieceFaceTextureUrl(color, type), { isColor: true });
       faceMaterials[`${color}-${type}`] = new THREE.MeshStandardMaterial({
         map: tex,
-        normalMap: faceNormal,
-        normalScale: new THREE.Vector2(0.42, 0.42),
-        roughnessMap: faceRoughness,
-        roughness: 0.52,
+        normalMap: isMasterGeneral ? kingFaceNormal : faceNormal,
+        normalScale: new THREE.Vector2(0.34, 0.34),
+        roughnessMap: isMasterGeneral ? kingFaceRoughness : faceRoughness,
+        roughness: isMasterGeneral ? 0.64 : 0.52,
         metalness: 0.0,
       });
     }
@@ -139,6 +171,7 @@ export function createPieceVisualAssets(
     shadowGeometry,
     shadowTexture,
     rimMaterials,
+    kingRimMaterials,
     faceMaterials,
     backMaterials,
     dispose() {
@@ -147,6 +180,8 @@ export function createPieceVisualAssets(
       shadowGeometry.dispose();
       rimMaterials.w.dispose();
       rimMaterials.b.dispose();
+      kingRimMaterials.w.dispose();
+      kingRimMaterials.b.dispose();
       backMaterials.w.dispose();
       backMaterials.b.dispose();
       for (const mat of Object.values(faceMaterials)) {
@@ -181,7 +216,10 @@ export function buildPieceMesh(
   const group = new THREE.Group();
   group.name = id;
 
-  const body = new THREE.Mesh(assets.bodyGeometry, assets.rimMaterials[color]);
+  const bodyMaterial = displayType === 'k'
+    ? assets.kingRimMaterials[color]
+    : assets.rimMaterials[color];
+  const body = new THREE.Mesh(assets.bodyGeometry, bodyMaterial);
   body.castShadow = false;
   body.receiveShadow = false;
   group.add(body);

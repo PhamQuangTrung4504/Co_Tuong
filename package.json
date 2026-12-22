@@ -13,7 +13,10 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
-    "fetch:engine": "node scripts/fetch-engine-assets.mjs"
+    "fetch:engine": "node scripts/fetch-engine-assets.mjs",
+    "art:validate-master-generals": "python scripts/import-master-general-art.py --validate-only",
+    "art:import-master-generals": "python scripts/import-master-general-art.py",
+    "art:render-piece-sprites": "node scripts/render-piece-sprites.mjs"
   },
   "dependencies": {
     "@fontsource/be-vietnam-pro": "^5.3.1",
