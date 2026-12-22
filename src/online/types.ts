@@ -1,0 +1,326 @@
+import type { Color, GameStatus, PieceType } from '../rules/types';
+import { parseFen } from '../rules/xiangqi/board';
+import type { CapturedTrayItem } from '../state/gameStore';
+import type { ClockSnapshot } from '../timer/GameClock';
+
+export type OnlineColor = 'red' | 'black';
+export type RoomStatus = 'waiting' | 'playing' | 'finished';
+export type MatchResultStatus = 'playing' | 'red_win' | 'black_win' | 'draw';
+
+export interface UserDoc {
+  displayName: string;
+  lastSeen: number;
+}
+
+export interface OnlineTimeControl {
+  initialMs: number;
+  incrementMs: number;
+}
+
+export interface RoomDoc {
+  hostUid: string;
+  guestUid: string | null;
+  status: RoomStatus;
+  hostColor: OnlineColor;
+  timeControl: OnlineTimeControl;
+  createdAt: number;
+  expiresAt: number;
+}
+
+export interface MatchLastMove {
+  from: string;
+  to: string;
+  captured?: string;
+}
+
+export interface MatchClock {
+  redRemainingMs: number;
+  blackRemainingMs: number;
+  turnStartedAt: number;
+}
+
+export interface MatchResult {
+  status: MatchResultStatus;
+  reason?: string;
+}
+
+export interface MatchDoc {
+  hostUid: string;
+  guestUid: string;
+  redUid: string;
+  blackUid: string;
+  board: string;
+  currentTurn: OnlineColor;
+  ply: number;
+  lastMove: MatchLastMove | null;
+  positionHash: string;
+  clock: MatchClock;
+  drawOfferBy: string | null;
+  result: MatchResult;
+  updatedAt: number;
+}
+
+export type OnlineTimePresetId = '15m_0s' | '10m_5s' | '5m_3s' | 'unlimited';
+
+export interface OnlineTimePreset {
+  id: OnlineTimePresetId;
+  label: string;
+  detail: string;
+  timeControl: OnlineTimeControl;
+}
+
+export const ONLINE_TIME_PRESET_ORDER: OnlineTimePresetId[] = [
+  '15m_0s',
+  '10m_5s',
+  '5m_3s',
+  'unlimited',
+];
+
+export const ONLINE_TIME_PRESETS: Record<OnlineTimePresetId, OnlineTimePreset> = {
+  '15m_0s': {
+    id: '15m_0s',
+    label: '15 phút',
+    detail: 'Cờ tiêu chuẩn',
+    timeControl: { initialMs: 15 * 60_000, incrementMs: 0 },
+  },
+  '10m_5s': {
+    id: '10m_5s',
+    label: '10p + 5s',
+    detail: 'Cộng 5 giây mỗi nước',
+    timeControl: { initialMs: 10 * 60_000, incrementMs: 5_000 },
+  },
+  '5m_3s': {
+    id: '5m_3s',
+    label: '5p + 3s',
+    detail: 'Cờ chớp nhanh',
+    timeControl: { initialMs: 5 * 60_000, incrementMs: 3_000 },
+  },
+  unlimited: {
+    id: 'unlimited',
+    label: 'Không giới hạn',
+    detail: 'Chơi thoải mái',
+    timeControl: { initialMs: 0, incrementMs: 0 },
+  },
+};
+
+export const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+export function generateRoomCode(length = 6): string {
+  let code = '';
+  const cryptoObj = typeof globalThis !== 'undefined' ? globalThis.crypto : undefined;
+  if (cryptoObj?.getRandomValues) {
+    const bytes = new Uint8Array(length);
+    cryptoObj.getRandomValues(bytes);
+    for (let i = 0; i < length; i++) {
+      code += ROOM_CODE_ALPHABET[bytes[i]! % ROOM_CODE_ALPHABET.length];
+    }
+    return code;
+  }
+  for (let i = 0; i < length; i++) {
+    code += ROOM_CODE_ALPHABET[Math.floor(Math.random() * ROOM_CODE_ALPHABET.length)];
+  }
+  return code;
+}
+
+/**
+ * Accepts a raw code or a full invite URL containing `?room=XXXXXX`.
+ */
+export function normalizeRoomCode(input: string): string {
+  const trimmed = input.trim();
+  const match = /[?&]room=([A-Za-z0-9]+)/i.exec(trimmed);
+  const candidate = match?.[1] ?? trimmed;
+  return candidate.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
+}
+
+export function onlineColorToRuleColor(color: OnlineColor): Color {
+  return color === 'red' ? 'w' : 'b';
+}
+
+export function ruleColorToOnlineColor(color: Color): OnlineColor {
+  return color === 'w' ? 'red' : 'black';
+}
+
+export function buildInviteUrl(
+  roomId: string,
+  origin?: string,
+  pathname?: string,
+): string {
+  const safeOrigin =
+    origin ?? (typeof window !== 'undefined' ? window.location.origin : '');
+  const safePath =
+    pathname ?? (typeof window !== 'undefined' ? window.location.pathname : '/');
+  return `${safeOrigin}${safePath}?room=${encodeURIComponent(roomId)}`;
+}
+
+const INITIAL_COUNTS: Record<PieceType, number> = {
+  k: 1,
+  a: 2,
+  b: 2,
+  n: 2,
+  r: 2,
+  c: 2,
+  p: 5,
+};
+
+const CAPTURE_ORDER: PieceType[] = ['r', 'c', 'n', 'b', 'a', 'p', 'k'];
+
+/**
+ * Reconstructs captured trays deterministically from a Xiangqi FEN so
+ * refresh/reconnect accurately restores every captured piece sprite.
+ */
+export function computeCapturedFromFen(fen: string): {
+  byRed: CapturedTrayItem[];
+  byBlack: CapturedTrayItem[];
+} {
+  const remainingW: Record<PieceType, number> = { k: 0, a: 0, b: 0, n: 0, r: 0, c: 0, p: 0 };
+  const remainingB: Record<PieceType, number> = { k: 0, a: 0, b: 0, n: 0, r: 0, c: 0, p: 0 };
+
+  const pos = parseFen(fen);
+  for (const piece of pos.board) {
+    if (!piece) continue;
+    if (piece.color === 'w') {
+      remainingW[piece.type]++;
+    } else {
+      remainingB[piece.type]++;
+    }
+  }
+
+  const byRed: CapturedTrayItem[] = [];
+  const byBlack: CapturedTrayItem[] = [];
+
+  for (const t of CAPTURE_ORDER) {
+    const missingB = Math.max(0, INITIAL_COUNTS[t] - remainingB[t]);
+    for (let i = 0; i < missingB; i++) {
+      byRed.push({ type: t, color: 'b' });
+    }
+    const missingW = Math.max(0, INITIAL_COUNTS[t] - remainingW[t]);
+    for (let i = 0; i < missingW; i++) {
+      byBlack.push({ type: t, color: 'w' });
+    }
+  }
+
+  return { byRed, byBlack };
+}
+
+export function computeLiveOnlineClock(
+  clock: MatchClock,
+  currentTurn: OnlineColor,
+  timeControl: OnlineTimeControl,
+  isPlaying: boolean,
+  nowMs: number,
+): ClockSnapshot {
+  const activeColor = onlineColorToRuleColor(currentTurn);
+  if (timeControl.initialMs <= 0) {
+    return {
+      running: isPlaying,
+      paused: false,
+      activeColor,
+      presetId: 'unlimited',
+      totalRemainingMs: { w: null, b: null },
+      turnRemainingMs: null,
+      turnLimitMs: null,
+      totalLimitMs: null,
+      expired: null,
+    };
+  }
+
+  const elapsed = isPlaying ? Math.max(0, nowMs - clock.turnStartedAt) : 0;
+  const redMs =
+    currentTurn === 'red'
+      ? Math.max(0, clock.redRemainingMs - elapsed)
+      : Math.max(0, clock.redRemainingMs);
+  const blackMs =
+    currentTurn === 'black'
+      ? Math.max(0, clock.blackRemainingMs - elapsed)
+      : Math.max(0, clock.blackRemainingMs);
+
+  let expired: ClockSnapshot['expired'] = null;
+  if (isPlaying) {
+    if (currentTurn === 'red' && redMs <= 0) {
+      expired = { color: 'w', kind: 'total' };
+    } else if (currentTurn === 'black' && blackMs <= 0) {
+      expired = { color: 'b', kind: 'total' };
+    }
+  }
+
+  return {
+    running: isPlaying && !expired,
+    paused: false,
+    activeColor,
+    presetId: '15m_1m',
+    totalRemainingMs: { w: redMs, b: blackMs },
+    turnRemainingMs: null,
+    turnLimitMs: null,
+    totalLimitMs: timeControl.initialMs,
+    expired,
+  };
+}
+
+export function buildLastMovePayload(
+  ucci: string,
+  capturedType?: PieceType | null,
+): MatchLastMove {
+  const clean = ucci.trim().toLowerCase();
+  const payload: MatchLastMove = {
+    from: clean.slice(0, 2),
+    to: clean.slice(2, 4),
+  };
+  if (capturedType) {
+    payload.captured = capturedType;
+  }
+  return payload;
+}
+
+export function mapXiangqiStatusToMatchResult(status: GameStatus): MatchResult {
+  if (!status.over) {
+    return { status: 'playing' };
+  }
+  const resultStatus: MatchResultStatus =
+    status.winner === 'w'
+      ? 'red_win'
+      : status.winner === 'b'
+        ? 'black_win'
+        : 'draw';
+  return {
+    status: resultStatus,
+    reason: status.reason ?? 'ended',
+  };
+}
+
+export function formatOnlineTimeControlLabel(tc: OnlineTimeControl): string {
+  if (tc.initialMs <= 0) return 'Không giới hạn';
+  const mins = Math.round(tc.initialMs / 60_000);
+  if (tc.incrementMs > 0) {
+    const incSec = Math.round(tc.incrementMs / 1000);
+    return `${mins}p + ${incSec}s`;
+  }
+  return `${mins} phút`;
+}
+
+export function formatMatchResultReason(reason?: string): string {
+  switch (reason) {
+    case 'checkmate':
+      return 'Chiếu bí';
+    case 'stalemate':
+      return 'Hết nước đi (Khốn bí)';
+    case 'resign':
+      return 'Đầu hàng';
+    case 'agreed-draw':
+      return 'Thỏa thuận hòa';
+    case 'timeout-total':
+    case 'timeout-turn':
+      return 'Hết giờ thi đấu';
+    case 'sixty-move-draw':
+      return 'Hòa theo luật 60 nước không ăn quân';
+    case 'insufficient-material':
+      return 'Hòa do không đủ lực chiếu bí';
+    case 'repetition-draw':
+      return 'Hòa do lặp nước 3 lần';
+    case 'perpetual-check-loss':
+      return 'Thua do chiếu dai phạm luật';
+    case 'perpetual-chase-loss':
+      return 'Thua do đuổi dai phạm luật';
+    default:
+      return 'Ván đấu đã kết thúc';
+  }
+}

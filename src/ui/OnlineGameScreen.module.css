@@ -1,0 +1,152 @@
+.drawBanner {
+  position: absolute;
+  top: 0.78rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  justify-content: center;
+  padding: 0.62rem 0.9rem;
+  max-width: min(94%, 470px);
+  border-radius: var(--radius-md);
+  background: rgba(28, 19, 12, 0.95);
+  border: 1.5px solid rgba(235, 194, 118, 0.72);
+  box-shadow: var(--shadow-modal);
+  color: #fff5e0;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.drawActions {
+  display: flex;
+  gap: 0.45rem;
+}
+
+.connBanner {
+  position: absolute;
+  bottom: 0.78rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 24;
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.48rem 0.85rem;
+  max-width: min(94%, 460px);
+  border-radius: var(--radius-sm);
+  background: rgba(132, 34, 24, 0.92);
+  border: 1px solid rgba(245, 146, 128, 0.72);
+  color: #ffeae6;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.roomBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding: 0.14rem 0.48rem;
+  border-radius: 999px;
+  background: rgba(255, 245, 224, 0.12);
+  border: 1px solid rgba(218, 178, 114, 0.34);
+  color: #f6e7c9;
+}
+
+.modalBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: rgba(10, 7, 4, 0.68);
+  backdrop-filter: blur(4px);
+}
+
+.modalCard {
+  width: 100%;
+  max-width: 420px;
+  background: rgba(28, 19, 12, 0.96);
+  border: 1.5px solid var(--bronze-line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-modal);
+  color: var(--text-on-dark);
+  padding: 1.4rem 1.45rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.85rem;
+  text-align: center;
+}
+
+.resultIcon {
+  width: 3rem;
+  height: 3rem;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+}
+
+.toneWin {
+  background: rgba(36, 122, 86, 0.36);
+  border: 1.5px solid rgba(110, 224, 170, 0.72);
+  color: #a9f4cd;
+}
+
+.toneLoss {
+  background: rgba(146, 40, 30, 0.36);
+  border: 1.5px solid rgba(242, 126, 108, 0.72);
+  color: #ffd1c9;
+}
+
+.toneDraw {
+  background: rgba(142, 108, 44, 0.36);
+  border: 1.5px solid rgba(235, 194, 118, 0.72);
+  color: #ffedc4;
+}
+
+.modalTitle {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.42rem;
+  font-weight: 800;
+  color: #fff6e4;
+}
+
+.modalSub {
+  margin: 0;
+  font-size: 0.92rem;
+  color: var(--text-on-dark-muted);
+  line-height: 1.45;
+}
+
+.modalMeta {
+  display: flex;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.modalActions {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  margin-top: 0.3rem;
+}
+
+.confirmRow {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+  margin-top: 0.25rem;
+}

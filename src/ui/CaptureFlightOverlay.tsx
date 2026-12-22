@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { getPieceSpriteUrl } from '../assets/game/pieceArtCatalog';
+import { useOnlineStore } from '../online/onlineStore';
 import { evaluateScreenCaptureTransfer } from '../renderer/animationProfiles';
 import { useGameStore } from '../state/gameStore';
 import styles from './CaptureFlightOverlay.module.css';
@@ -10,8 +11,12 @@ import styles from './CaptureFlightOverlay.module.css';
  * Driven via direct DOM transforms inside rAF for zero per-frame React re-renders.
  */
 export function CaptureFlightOverlay() {
-  const activeFlight = useGameStore((s) => s.activeCaptureFlight);
-  const completeCaptureFlight = useGameStore((s) => s.completeCaptureFlight);
+  const offlineFlight = useGameStore((s) => s.activeCaptureFlight);
+  const completeOfflineFlight = useGameStore((s) => s.completeCaptureFlight);
+  const onlineFlight = useOnlineStore((s) => s.activeCaptureFlight);
+  const completeOnlineFlight = useOnlineStore((s) => s.completeCaptureFlight);
+  const activeFlight = onlineFlight ?? offlineFlight;
+  const completeCaptureFlight = onlineFlight ? completeOnlineFlight : completeOfflineFlight;
   const pieceRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {

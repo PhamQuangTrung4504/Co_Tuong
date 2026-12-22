@@ -1,0 +1,1213 @@
+import type { Unsubscribe } from 'firebase/firestore';
+import { create } from 'zustand';
+import { SoundManager } from '../audio/SoundManager';
+import type { BoardRenderer3D, RenderPieceItem } from '../renderer/BoardRenderer3D';
+import {
+  oppositeColor,
+  squareIndex,
+  type Color,
+  type Move,
+  type Piece,
+  type PieceType,
+  type Square,
+} from '../rules/types';
+import { findGeneral, ucciToMove } from '../rules/xiangqi/board';
+import { XiangqiGame } from '../rules/xiangqi/game';
+import {
+  useGameStore,
+  type ActiveCaptureFlight,
+  type CapturedTrayItem,
+  type DisplayMoveEntry,
+  type PieceTooltipInfo,
+  type WarningAlert,
+} from '../state/gameStore';
+import type { ClockSnapshot } from '../timer/GameClock';
+import {
+  ensureAnonymousAuth,
+  fetchUserDisplayName,
+  loadSavedDisplayName,
+  saveDisplayName,
+} from './firebase';
+import {
+  claimOnlineTimeout,
+  cleanupRoom,
+  createRoom,
+  formatOnlineError,
+  joinRoom,
+  offerOnlineDraw,
+  reconnectRoom,
+  resignOnlineMatch,
+  respondOnlineDraw,
+  submitOnlineMove,
+  subscribeMatch,
+  subscribeRoom,
+} from './onlineService';
+import {
+  computeCapturedFromFen,
+  computeLiveOnlineClock,
+  normalizeRoomCode,
+  ONLINE_TIME_PRESETS,
+  onlineColorToRuleColor,
+  type MatchDoc,
+  type OnlineColor,
+  type OnlineTimeControl,
+  type RoomDoc,
+} from './types';
+
+export type OnlinePhase = 'lobby' | 'waiting' | 'playing' | 'finished';
+
+const SESSION_ROOM_KEY = 'ky_dao_online_room_id';
+
+const PIECE_VN_MAP: Record<PieceType, string> = {
+  k: 'Tướng',
+  a: 'Sĩ',
+  b: 'Tượng',
+  n: 'Mã',
+  r: 'Xe',
+  c: 'Pháo',
+  p: 'Tốt',
+};
+
+const EMPTY_CLOCK: ClockSnapshot = {
+  running: false,
+  paused: false,
+  activeColor: 'w',
+  presetId: 'unlimited',
+  totalRemainingMs: { w: null, b: null },
+  turnRemainingMs: null,
+  turnLimitMs: null,
+  totalLimitMs: null,
+  expired: null,
+};
+
+interface OnlineStoreState {
+  active: boolean;
+  phase: OnlinePhase;
+  uid: string | null;
+  displayName: string;
+  opponentName: string;
+  roomId: string | null;
+  room: RoomDoc | null;
+  match: MatchDoc | null;
+  myColor: Color | null;
+  initialTab: 'create' | 'join';
+  prefillCode: string;
+
+  selectedSquare: Square | null;
+  legalMovesForSelected: Move[];
+  turn: Color;
+  inCheck: boolean;
+  checkingSquares: Square[];
+  moveHistory: DisplayMoveEntry[];
+  capturedByRed: CapturedTrayItem[];
+  capturedByBlack: CapturedTrayItem[];
+
+  activeCaptureFlight: ActiveCaptureFlight | null;
+  pendingCaptureTray: { attackerColor: Color; count: number } | null;
+  justArrivedTray: { attackerColor: Color; index: number } | null;
+  hoveredPieceTooltip: PieceTooltipInfo | null;
+
+  isAnimating: boolean;
+  isSubmittingMove: boolean;
+  loading: boolean;
+  warningAlert: WarningAlert | null;
+  errorMessage: string | null;
+  connectionLost: boolean;
+  confirmResignOpen: boolean;
+  clockSnapshot: ClockSnapshot;
+
+  bootstrapFromUrlOrSession: () => void;
+  openOnlineLobby: (opts?: { tab?: 'create' | 'join'; prefillCode?: string }) => void;
+  closeOnlineMode: () => void;
+  setDisplayName: (name: string) => void;
+  clearError: () => void;
+  dismissWarning: () => void;
+  setConfirmResignOpen: (open: boolean) => void;
+
+  createNewRoom: (opts: { hostColor: OnlineColor; timeControl: OnlineTimeControl }) => Promise<void>;
+  joinExistingRoom: (rawCode: string) => Promise<void>;
+  cancelWaitingRoom: () => Promise<void>;
+  leaveMatch: (opts?: { cleanup?: boolean; returnToLobby?: boolean }) => Promise<void>;
+
+  attachRenderer: (renderer: BoardRenderer3D | null) => void;
+  handleSquareSelect: (sq: Square) => boolean;
+  handleMoveAttempt: (move: Move) => void;
+  handlePieceHover: (info: { square: Square; clientX: number; clientY: number } | null) => void;
+  handleLockedBoardClick: () => void;
+  completeCaptureFlight: (flightId: number) => void;
+
+  sendDrawOffer: () => Promise<void>;
+  respondDraw: (accept: boolean) => Promise<void>;
+  resignMatch: () => Promise<void>;
+}
+
+const soundManager = new SoundManager();
+let rendererRef: BoardRenderer3D | null = null;
+let onlineGame: XiangqiGame | null = null;
+let onlineIdGrid: (string | null)[] = new Array(90).fill(null);
+let localPly = -1;
+let activeUnsubscribe: Unsubscribe | null = null;
+let activeSubscribedKey: string | null = null;
+let clockIntervalId: ReturnType<typeof setInterval> | null = null;
+let lastClockKey = '';
+let timeoutClaimedForPly = -1;
+let warningTimer: ReturnType<typeof setTimeout> | null = null;
+let warningCounter = 0;
+let animSafetyTimer: ReturnType<typeof setTimeout> | null = null;
+let traySettleTimer: ReturnType<typeof setTimeout> | null = null;
+let captureFlightCounter = 0;
+let bootstrapStarted = false;
+let opponentNameFetchedForUid: string | null = null;
+
+function syncSoundEnabled(): void {
+  soundManager.setEnabled(useGameStore.getState().settings.soundEnabled);
+}
+
+function saveSessionRoomId(roomId: string | null): void {
+  if (typeof sessionStorage === 'undefined') return;
+  try {
+    if (roomId) {
+      sessionStorage.setItem(SESSION_ROOM_KEY, roomId);
+    } else {
+      sessionStorage.removeItem(SESSION_ROOM_KEY);
+    }
+  } catch {
+    // Ignore privacy mode restrictions
+  }
+}
+
+function loadSessionRoomId(): string | null {
+  if (typeof sessionStorage === 'undefined') return null;
+  try {
+    return sessionStorage.getItem(SESSION_ROOM_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function clearRoomQueryParam(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has('room')) return;
+    url.searchParams.delete('room');
+    window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+  } catch {
+    // Ignore history API restrictions
+  }
+}
+
+function clearSubscription(): void {
+  if (activeUnsubscribe) {
+    activeUnsubscribe();
+    activeUnsubscribe = null;
+  }
+  activeSubscribedKey = null;
+}
+
+function stopClockTicker(): void {
+  if (clockIntervalId !== null) {
+    clearInterval(clockIntervalId);
+    clockIntervalId = null;
+  }
+  lastClockKey = '';
+}
+
+function startClockTicker(): void {
+  stopClockTicker();
+  clockIntervalId = setInterval(() => {
+    const s = useOnlineStore.getState();
+    if (!s.active || !s.match || !s.room) {
+      stopClockTicker();
+      return;
+    }
+    const isPlaying = s.match.result.status === 'playing';
+    const snap = computeLiveOnlineClock(
+      s.match.clock,
+      s.match.currentTurn,
+      s.room.timeControl,
+      isPlaying,
+      Date.now(),
+    );
+    const wSec =
+      snap.totalRemainingMs.w === null ? 'inf' : String(Math.ceil(snap.totalRemainingMs.w / 1000));
+    const bSec =
+      snap.totalRemainingMs.b === null ? 'inf' : String(Math.ceil(snap.totalRemainingMs.b / 1000));
+    const key = `${snap.running}|${snap.activeColor}|${wSec}|${bSec}|${snap.expired?.color ?? ''}`;
+    if (key !== lastClockKey) {
+      lastClockKey = key;
+      useOnlineStore.setState({ clockSnapshot: snap });
+    }
+    if (
+      isPlaying &&
+      snap.expired &&
+      s.roomId &&
+      timeoutClaimedForPly !== s.match.ply
+    ) {
+      timeoutClaimedForPly = s.match.ply;
+      void claimOnlineTimeout(s.roomId, s.room.timeControl).catch(() => {
+        timeoutClaimedForPly = -1;
+      });
+    }
+  }, 150);
+}
+
+function clearCaptureFlightTimers(): void {
+  if (traySettleTimer) {
+    clearTimeout(traySettleTimer);
+    traySettleTimer = null;
+  }
+}
+
+function buildXiangqiIdGrid(board: ReadonlyArray<Piece | null>): (string | null)[] {
+  return board.map((p, idx) => (p ? `onq-${p.color}-${p.type}-${idx}` : null));
+}
+
+function toRenderItems(
+  board: ReadonlyArray<Piece | null>,
+  idGrid: ReadonlyArray<string | null>,
+): RenderPieceItem[] {
+  const items: RenderPieceItem[] = [];
+  for (let sq = 0; sq < 90; sq++) {
+    const p = board[sq];
+    const id = idGrid[sq];
+    if (!p || !id) continue;
+    items.push({
+      id,
+      color: p.color,
+      displayType: p.type,
+      revealed: true,
+      square: { file: sq % 9, rank: Math.floor(sq / 9) },
+    });
+  }
+  return items;
+}
+
+function showWarningAlert(
+  severity: WarningAlert['severity'],
+  title: string,
+  message: string,
+  durationMs = 2800,
+): void {
+  if (warningTimer) clearTimeout(warningTimer);
+  const id = ++warningCounter;
+  useOnlineStore.setState({ warningAlert: { id, severity, title, message } });
+  warningTimer = setTimeout(() => {
+    if (useOnlineStore.getState().warningAlert?.id === id) {
+      useOnlineStore.setState({ warningAlert: null });
+    }
+  }, durationMs);
+}
+
+function updateRendererLock(): void {
+  const s = useOnlineStore.getState();
+  const isPlaying = s.phase === 'playing' && s.match?.result.status === 'playing';
+  const myTurn = s.myColor !== null && s.turn === s.myColor;
+  rendererRef?.setInteractionLocked(
+    !isPlaying || !myTurn || s.isAnimating || s.isSubmittingMove,
+  );
+}
+
+function syncCheckMarkers(): void {
+  if (!onlineGame) {
+    rendererRef?.setCheckState(null, []);
+    return;
+  }
+  const st = onlineGame.status();
+  if (!st.inCheck) {
+    rendererRef?.setCheckState(null, []);
+    useOnlineStore.setState({ inCheck: false, checkingSquares: [] });
+    return;
+  }
+  const genSq = findGeneral(onlineGame.getPosition().board, onlineGame.turn);
+  const attackers = onlineGame.getCheckingSquares(onlineGame.turn);
+  rendererRef?.setCheckState(genSq, attackers);
+  useOnlineStore.setState({ inCheck: true, checkingSquares: attackers });
+}
+
+function resolveMyColor(match: MatchDoc, uid: string): Color | null {
+  if (match.redUid === uid) return 'w';
+  if (match.blackUid === uid) return 'b';
+  return null;
+}
+
+function maybeLoadOpponentName(match: MatchDoc, uid: string): void {
+  const opponentUid = match.redUid === uid ? match.blackUid : match.redUid;
+  if (!opponentUid || opponentNameFetchedForUid === opponentUid) return;
+  opponentNameFetchedForUid = opponentUid;
+  void fetchUserDisplayName(opponentUid).then((name) => {
+    if (name && useOnlineStore.getState().active) {
+      useOnlineStore.setState({ opponentName: name });
+    }
+  });
+}
+
+function hardSyncFromMatch(match: MatchDoc): void {
+  if (animSafetyTimer) {
+    clearTimeout(animSafetyTimer);
+    animSafetyTimer = null;
+  }
+  clearCaptureFlightTimers();
+  rendererRef?.cancelAnimations();
+
+  onlineGame = new XiangqiGame(match.board);
+  onlineIdGrid = buildXiangqiIdGrid(onlineGame.getPosition().board);
+  localPly = match.ply;
+
+  const captured = computeCapturedFromFen(match.board);
+  const turn = onlineColorToRuleColor(match.currentTurn);
+  const status = onlineGame.status();
+  const s = useOnlineStore.getState();
+
+  let lastMove: Move | null = null;
+  if (match.lastMove) {
+    try {
+      lastMove = ucciToMove(`${match.lastMove.from}${match.lastMove.to}`);
+    } catch {
+      lastMove = null;
+    }
+  }
+
+  if (rendererRef) {
+    rendererRef.setPerspective(s.myColor ?? 'w');
+    rendererRef.syncBoard(toRenderItems(onlineGame.getPosition().board, onlineIdGrid), false);
+    rendererRef.setSelection(null, [], () => false);
+    rendererRef.setLastMove(lastMove);
+  }
+
+  useOnlineStore.setState({
+    turn,
+    selectedSquare: null,
+    legalMovesForSelected: [],
+    inCheck: status.inCheck,
+    checkingSquares: status.inCheck ? onlineGame.getCheckingSquares(turn) : [],
+    capturedByRed: captured.byRed,
+    capturedByBlack: captured.byBlack,
+    isAnimating: false,
+    activeCaptureFlight: null,
+    pendingCaptureTray: null,
+    justArrivedTray: null,
+  });
+
+  syncCheckMarkers();
+  updateRendererLock();
+}
+
+function applyIncrementalMatchUpdate(match: MatchDoc): void {
+  if (!onlineGame || !match.lastMove || match.ply !== localPly + 1) {
+    hardSyncFromMatch(match);
+    return;
+  }
+
+  let move: Move;
+  try {
+    move = ucciToMove(`${match.lastMove.from}${match.lastMove.to}`);
+  } catch {
+    hardSyncFromMatch(match);
+    return;
+  }
+
+  if (!onlineGame.isLegal(move)) {
+    hardSyncFromMatch(match);
+    return;
+  }
+
+  const fromIdx = squareIndex(move.from.file, move.from.rank);
+  const toIdx = squareIndex(move.to.file, move.to.rank);
+  const movingId = onlineIdGrid[fromIdx];
+  const capturedId = onlineIdGrid[toIdx];
+
+  if (!movingId) {
+    hardSyncFromMatch(match);
+    return;
+  }
+
+  const record = onlineGame.move(move);
+  localPly = match.ply;
+
+  // Guard against FEN mismatch
+  if (onlineGame.fen !== match.board) {
+    hardSyncFromMatch(match);
+    return;
+  }
+
+  onlineIdGrid[toIdx] = movingId;
+  onlineIdGrid[fromIdx] = null;
+
+  const captured = computeCapturedFromFen(match.board);
+  const turn = onlineColorToRuleColor(match.currentTurn);
+  const prevHistory = useOnlineStore.getState().moveHistory;
+  const entry: DisplayMoveEntry = {
+    ply: match.ply,
+    color: record.piece.color,
+    ucci: record.ucci,
+    notation: record.notation,
+    check: record.check,
+  };
+
+  useOnlineStore.setState({
+    turn,
+    selectedSquare: null,
+    legalMovesForSelected: [],
+    moveHistory: [...prevHistory, entry],
+    capturedByRed: captured.byRed,
+    capturedByBlack: captured.byBlack,
+    isAnimating: Boolean(rendererRef),
+  });
+
+  rendererRef?.setSelection(null, [], () => false);
+  rendererRef?.setLastMove(record.move);
+
+  syncSoundEnabled();
+  if (!rendererRef) {
+    if (record.captured) soundManager.playCapture();
+    else soundManager.playMove();
+    if (record.check) soundManager.playCheck();
+    syncCheckMarkers();
+    updateRendererLock();
+    return;
+  }
+
+  updateRendererLock();
+  const capturedPiece = record.captured;
+  if (capturedPiece) {
+    useOnlineStore.setState({
+      pendingCaptureTray: { attackerColor: record.piece.color, count: 1 },
+    });
+  }
+
+  if (animSafetyTimer) clearTimeout(animSafetyTimer);
+  const finishAnim = () => {
+    if (animSafetyTimer) {
+      clearTimeout(animSafetyTimer);
+      animSafetyTimer = null;
+    }
+    useOnlineStore.setState({ isAnimating: false });
+    syncCheckMarkers();
+    updateRendererLock();
+  };
+  animSafetyTimer = setTimeout(finishAnim, 1800);
+
+  rendererRef.animateMove(
+    {
+      pieceId: movingId,
+      from: record.move.from,
+      to: record.move.to,
+      capturedId,
+      soundHooks: {
+        onPickup: () => soundManager.playPickup(),
+        onImpact: () => soundManager.playCapture(),
+        onLanding: () => {
+          if (!capturedPiece) soundManager.playMove();
+          if (record.check) soundManager.playCheck();
+        },
+      },
+      onCaptureHandoff: capturedPiece
+        ? (info) => {
+            const flightId = ++captureFlightCounter;
+            const reduced = useGameStore.getState().settings.reducedMotion;
+            useOnlineStore.setState({
+              activeCaptureFlight: {
+                id: flightId,
+                attackerColor: record.piece.color,
+                capturedColor: capturedPiece.color,
+                capturedType: capturedPiece.type,
+                startX: info.startX,
+                startY: info.startY,
+                startDiameterPx: info.startDiameterPx,
+                durationMs: reduced ? 160 : 380,
+              },
+            });
+          }
+        : undefined,
+    },
+    finishAnim,
+  );
+}
+
+function handleMatchSnapshot(match: MatchDoc | null): void {
+  const s = useOnlineStore.getState();
+  if (!s.active || !s.uid) return;
+
+  if (!match) {
+    useOnlineStore.setState({
+      connectionLost: true,
+      errorMessage: 'Ván đấu đã kết thúc hoặc bị đóng bởi đối thủ.',
+    });
+    return;
+  }
+
+  const myColor = resolveMyColor(match, s.uid);
+  const phase: OnlinePhase = match.result.status === 'playing' ? 'playing' : 'finished';
+  const room = s.room;
+  const tc = room?.timeControl ?? ONLINE_TIME_PRESETS['15m_0s'].timeControl;
+  const clockSnapshot = computeLiveOnlineClock(
+    match.clock,
+    match.currentTurn,
+    tc,
+    phase === 'playing',
+    Date.now(),
+  );
+
+  const prevResult = s.match?.result.status;
+  useOnlineStore.setState({
+    match,
+    myColor,
+    phase,
+    clockSnapshot,
+    connectionLost: false,
+    room: room ? { ...room, status: phase === 'finished' ? 'finished' : 'playing' } : null,
+  });
+
+  maybeLoadOpponentName(match, s.uid);
+
+  if (localPly < 0 || match.ply > localPly + 1 || match.ply < localPly) {
+    hardSyncFromMatch(match);
+  } else if (match.ply === localPly + 1) {
+    applyIncrementalMatchUpdate(match);
+  } else {
+    updateRendererLock();
+  }
+
+  if (prevResult === 'playing' && phase === 'finished') {
+    syncSoundEnabled();
+    const summary = getOnlineResultSummary(match, myColor);
+    soundManager.playGameOver(summary.tone === 'win');
+    updateRendererLock();
+  }
+}
+
+function ensureMatchSubscription(roomId: string): void {
+  const key = `match:${roomId}`;
+  if (activeSubscribedKey === key) return;
+  clearSubscription();
+  activeSubscribedKey = key;
+
+  activeUnsubscribe = subscribeMatch(
+    roomId,
+    (match) => handleMatchSnapshot(match),
+    (err) => {
+      useOnlineStore.setState({
+        connectionLost: true,
+        errorMessage: formatOnlineError(err),
+      });
+    },
+  );
+  startClockTicker();
+}
+
+function ensureRoomSubscription(roomId: string): void {
+  const key = `room:${roomId}`;
+  if (activeSubscribedKey === key) return;
+  clearSubscription();
+  activeSubscribedKey = key;
+
+  activeUnsubscribe = subscribeRoom(
+    roomId,
+    (room) => {
+      const s = useOnlineStore.getState();
+      if (!s.active) return;
+      if (!room) {
+        clearSubscription();
+        saveSessionRoomId(null);
+        useOnlineStore.setState({
+          phase: 'lobby',
+          roomId: null,
+          room: null,
+          errorMessage: 'Phòng đấu đã bị hủy.',
+        });
+        return;
+      }
+
+      useOnlineStore.setState({ room, connectionLost: false });
+      if (room.status === 'playing' || room.status === 'finished') {
+        // Strictly switch single listener from rooms/{roomId} to matches/{roomId}
+        ensureMatchSubscription(roomId);
+      }
+    },
+    (err) => {
+      useOnlineStore.setState({
+        connectionLost: true,
+        errorMessage: formatOnlineError(err),
+      });
+    },
+  );
+}
+
+function resetLocalBoardState(): void {
+  onlineGame = null;
+  onlineIdGrid = new Array(90).fill(null);
+  localPly = -1;
+  timeoutClaimedForPly = -1;
+  opponentNameFetchedForUid = null;
+  clearCaptureFlightTimers();
+  if (animSafetyTimer) {
+    clearTimeout(animSafetyTimer);
+    animSafetyTimer = null;
+  }
+}
+
+export const useOnlineStore = create<OnlineStoreState>((set, get) => ({
+  active: false,
+  phase: 'lobby',
+  uid: null,
+  displayName: loadSavedDisplayName(),
+  opponentName: 'Đối thủ',
+  roomId: null,
+  room: null,
+  match: null,
+  myColor: null,
+  initialTab: 'create',
+  prefillCode: '',
+
+  selectedSquare: null,
+  legalMovesForSelected: [],
+  turn: 'w',
+  inCheck: false,
+  checkingSquares: [],
+  moveHistory: [],
+  capturedByRed: [],
+  capturedByBlack: [],
+
+  activeCaptureFlight: null,
+  pendingCaptureTray: null,
+  justArrivedTray: null,
+  hoveredPieceTooltip: null,
+
+  isAnimating: false,
+  isSubmittingMove: false,
+  loading: false,
+  warningAlert: null,
+  errorMessage: null,
+  connectionLost: false,
+  confirmResignOpen: false,
+  clockSnapshot: EMPTY_CLOCK,
+
+  bootstrapFromUrlOrSession() {
+    if (bootstrapStarted || typeof window === 'undefined') return;
+    bootstrapStarted = true;
+
+    const params = new URLSearchParams(window.location.search);
+    const roomParam = params.get('room');
+    if (roomParam) {
+      const code = normalizeRoomCode(roomParam);
+      if (code.length >= 4) {
+        set({
+          active: true,
+          phase: 'lobby',
+          initialTab: 'join',
+          prefillCode: code,
+          loading: true,
+          errorMessage: null,
+        });
+        void get().joinExistingRoom(code);
+        return;
+      }
+    }
+
+    const savedRoomId = loadSessionRoomId();
+    if (!savedRoomId) return;
+
+    set({ active: true, loading: true, errorMessage: null });
+    void reconnectRoom(savedRoomId)
+      .then((res) => {
+        if (!res) {
+          saveSessionRoomId(null);
+          set({ active: false, loading: false, phase: 'lobby' });
+          return;
+        }
+        resetLocalBoardState();
+        const isPlaying = res.room.status === 'playing' && res.match;
+        const isFinished = res.room.status === 'finished' && res.match;
+        set({
+          active: true,
+          loading: false,
+          uid: res.uid,
+          displayName: res.displayName,
+          roomId: res.roomId,
+          room: res.room,
+          match: res.match,
+          myColor: res.match
+            ? resolveMyColor(res.match, res.uid)
+            : onlineColorToRuleColor(
+                res.room.hostUid === res.uid
+                  ? res.room.hostColor
+                  : res.room.hostColor === 'red'
+                    ? 'black'
+                    : 'red',
+              ),
+          phase: isFinished ? 'finished' : isPlaying ? 'playing' : 'waiting',
+          moveHistory: [],
+        });
+        if (res.match) {
+          handleMatchSnapshot(res.match);
+          ensureMatchSubscription(res.roomId);
+        } else {
+          ensureRoomSubscription(res.roomId);
+        }
+      })
+      .catch((err) => {
+        saveSessionRoomId(null);
+        set({
+          active: true,
+          loading: false,
+          phase: 'lobby',
+          errorMessage: formatOnlineError(err),
+        });
+      });
+  },
+
+  openOnlineLobby(opts) {
+    set({
+      active: true,
+      phase: 'lobby',
+      initialTab: opts?.tab ?? 'create',
+      prefillCode: opts?.prefillCode ?? '',
+      errorMessage: null,
+      connectionLost: false,
+    });
+    // Warm up anonymous auth in background without blocking UI
+    void ensureAnonymousAuth(get().displayName || undefined)
+      .then(({ uid, displayName }) => {
+        if (!get().uid) {
+          set({ uid, displayName });
+        }
+      })
+      .catch(() => {
+        // Defer error display until user creates/joins a room
+      });
+  },
+
+  closeOnlineMode() {
+    clearSubscription();
+    stopClockTicker();
+    resetLocalBoardState();
+    clearRoomQueryParam();
+    set({
+      active: false,
+      phase: 'lobby',
+      roomId: null,
+      room: null,
+      match: null,
+      myColor: null,
+      moveHistory: [],
+      capturedByRed: [],
+      capturedByBlack: [],
+      errorMessage: null,
+      connectionLost: false,
+      confirmResignOpen: false,
+      loading: false,
+    });
+  },
+
+  setDisplayName(name) {
+    const trimmed = name.slice(0, 24);
+    set({ displayName: trimmed });
+    if (trimmed.trim()) saveDisplayName(trimmed);
+  },
+
+  clearError() {
+    set({ errorMessage: null });
+  },
+
+  dismissWarning() {
+    if (warningTimer) {
+      clearTimeout(warningTimer);
+      warningTimer = null;
+    }
+    set({ warningAlert: null });
+  },
+
+  setConfirmResignOpen(open) {
+    set({ confirmResignOpen: open });
+  },
+
+  async createNewRoom({ hostColor, timeControl }) {
+    set({ loading: true, errorMessage: null, connectionLost: false });
+    try {
+      const { roomId, uid, displayName, room } = await createRoom({
+        hostColor,
+        timeControl,
+        displayName: get().displayName,
+      });
+      resetLocalBoardState();
+      saveSessionRoomId(roomId);
+      set({
+        active: true,
+        phase: 'waiting',
+        uid,
+        displayName,
+        opponentName: 'Đối thủ',
+        roomId,
+        room,
+        match: null,
+        myColor: onlineColorToRuleColor(hostColor),
+        moveHistory: [],
+        capturedByRed: [],
+        capturedByBlack: [],
+        loading: false,
+        clockSnapshot: EMPTY_CLOCK,
+      });
+      ensureRoomSubscription(roomId);
+    } catch (err) {
+      set({ loading: false, errorMessage: formatOnlineError(err) });
+    }
+  },
+
+  async joinExistingRoom(rawCode) {
+    set({ loading: true, errorMessage: null, connectionLost: false });
+    try {
+      const { roomId, uid, displayName, room, match } = await joinRoom(
+        rawCode,
+        get().displayName,
+      );
+      resetLocalBoardState();
+      saveSessionRoomId(roomId);
+      const myColor = match
+        ? resolveMyColor(match, uid)
+        : onlineColorToRuleColor(
+            room.hostUid === uid
+              ? room.hostColor
+              : room.hostColor === 'red'
+                ? 'black'
+                : 'red',
+          );
+      set({
+        active: true,
+        uid,
+        displayName,
+        opponentName: 'Đối thủ',
+        roomId,
+        room,
+        match,
+        myColor,
+        moveHistory: [],
+        phase: match
+          ? match.result.status === 'playing'
+            ? 'playing'
+            : 'finished'
+          : 'waiting',
+        loading: false,
+      });
+      if (match) {
+        handleMatchSnapshot(match);
+        ensureMatchSubscription(roomId);
+      } else {
+        ensureRoomSubscription(roomId);
+      }
+    } catch (err) {
+      set({
+        loading: false,
+        phase: 'lobby',
+        errorMessage: formatOnlineError(err),
+      });
+    }
+  },
+
+  async cancelWaitingRoom() {
+    const { roomId, uid } = get();
+    clearSubscription();
+    stopClockTicker();
+    saveSessionRoomId(null);
+    clearRoomQueryParam();
+    resetLocalBoardState();
+    set({
+      phase: 'lobby',
+      roomId: null,
+      room: null,
+      match: null,
+      errorMessage: null,
+      loading: false,
+    });
+    if (roomId && uid) {
+      await cleanupRoom(roomId, uid);
+    }
+  },
+
+  async leaveMatch(opts) {
+    const { roomId, uid } = get();
+    clearSubscription();
+    stopClockTicker();
+    saveSessionRoomId(null);
+    clearRoomQueryParam();
+    resetLocalBoardState();
+
+    const shouldCleanup = opts?.cleanup ?? false;
+    if (shouldCleanup && roomId && uid) {
+      await cleanupRoom(roomId, uid);
+    }
+
+    if (opts?.returnToLobby) {
+      set({
+        active: true,
+        phase: 'lobby',
+        roomId: null,
+        room: null,
+        match: null,
+        myColor: null,
+        moveHistory: [],
+        capturedByRed: [],
+        capturedByBlack: [],
+        errorMessage: null,
+        connectionLost: false,
+        confirmResignOpen: false,
+        loading: false,
+      });
+    } else {
+      get().closeOnlineMode();
+    }
+  },
+
+  attachRenderer(renderer) {
+    rendererRef = renderer;
+    if (!renderer) return;
+
+    const s = get();
+    const settings = useGameStore.getState().settings;
+    renderer.setPerspective(s.myColor ?? 'w');
+    renderer.setCameraAngle(settings.cameraAngle);
+    renderer.setQuality(settings.graphicsQuality);
+    renderer.setReducedMotion(settings.reducedMotion);
+
+    if (s.match) {
+      if (!onlineGame) {
+        onlineGame = new XiangqiGame(s.match.board);
+        onlineIdGrid = buildXiangqiIdGrid(onlineGame.getPosition().board);
+        localPly = s.match.ply;
+      }
+      renderer.syncBoard(toRenderItems(onlineGame.getPosition().board, onlineIdGrid), true);
+      if (s.match.lastMove) {
+        try {
+          renderer.setLastMove(ucciToMove(`${s.match.lastMove.from}${s.match.lastMove.to}`));
+        } catch {
+          renderer.setLastMove(null);
+        }
+      }
+      syncCheckMarkers();
+    }
+    updateRendererLock();
+  },
+
+  handleSquareSelect(sq) {
+    const s = get();
+    if (
+      !onlineGame ||
+      s.phase !== 'playing' ||
+      s.match?.result.status !== 'playing' ||
+      s.isAnimating ||
+      s.isSubmittingMove ||
+      s.myColor === null ||
+      s.turn !== s.myColor
+    ) {
+      return false;
+    }
+
+    syncSoundEnabled();
+    soundManager.unlock();
+
+    const pos = onlineGame.getPosition();
+    const piece = pos.board[squareIndex(sq.file, sq.rank)];
+
+    if (s.selectedSquare) {
+      if (s.selectedSquare.file === sq.file && s.selectedSquare.rank === sq.rank) {
+        set({ selectedSquare: null, legalMovesForSelected: [] });
+        rendererRef?.setSelection(null, [], () => false);
+        return false;
+      }
+      const matched = s.legalMovesForSelected.find(
+        (m) => m.to.file === sq.file && m.to.rank === sq.rank,
+      );
+      if (matched) {
+        get().handleMoveAttempt(matched);
+        return true;
+      }
+      if (!piece || piece.color !== s.myColor) {
+        get().handleMoveAttempt({ from: s.selectedSquare, to: sq });
+        return false;
+      }
+    }
+
+    if (piece && piece.color === s.myColor) {
+      const legal = onlineGame.legalMovesFrom(sq);
+      set({ selectedSquare: sq, legalMovesForSelected: legal });
+      rendererRef?.setSelection(
+        sq,
+        legal,
+        (target) => pos.board[squareIndex(target.file, target.rank)] !== null,
+      );
+      soundManager.playSelect();
+      return true;
+    }
+
+    set({ selectedSquare: null, legalMovesForSelected: [] });
+    rendererRef?.setSelection(null, [], () => false);
+    return false;
+  },
+
+  handleMoveAttempt(move) {
+    const s = get();
+    if (
+      !onlineGame ||
+      !s.roomId ||
+      !s.uid ||
+      !s.room ||
+      !s.match ||
+      s.phase !== 'playing' ||
+      s.match.result.status !== 'playing' ||
+      s.isAnimating ||
+      s.isSubmittingMove
+    ) {
+      return;
+    }
+
+    if (s.myColor === null || s.turn !== s.myColor) {
+      showWarningAlert('info', 'Chưa đến lượt', 'Vui lòng chờ đối thủ hoàn thành nước đi.');
+      return;
+    }
+
+    const validation = onlineGame.validateMove(move);
+    if (!validation.valid) {
+      syncSoundEnabled();
+      soundManager.playClockWarning(true);
+      const isCheckErr =
+        validation.code === 'still-in-check' ||
+        validation.code === 'self-check' ||
+        validation.code === 'flying-general';
+      showWarningAlert(
+        isCheckErr ? 'error' : 'warning',
+        validation.title ?? 'Nước đi không hợp lệ',
+        validation.message ?? 'Vui lòng chọn nước đi hợp lệ khác.',
+      );
+      return;
+    }
+
+    const expectedPly = s.match.ply;
+    set({
+      isSubmittingMove: true,
+      selectedSquare: null,
+      legalMovesForSelected: [],
+      errorMessage: null,
+    });
+    rendererRef?.setSelection(null, [], () => false);
+    updateRendererLock();
+
+    void submitOnlineMove(s.roomId, s.uid, expectedPly, move, s.room.timeControl)
+      .then(({ match }) => {
+        set({ isSubmittingMove: false });
+        handleMatchSnapshot(match);
+      })
+      .catch((err) => {
+        set({
+          isSubmittingMove: false,
+          errorMessage: formatOnlineError(err),
+        });
+        showWarningAlert('warning', 'Không thể gửi nước đi', formatOnlineError(err));
+        updateRendererLock();
+      });
+  },
+
+  handlePieceHover(info) {
+    if (!info || !onlineGame) {
+      if (get().hoveredPieceTooltip !== null) {
+        set({ hoveredPieceTooltip: null });
+      }
+      return;
+    }
+    const piece = onlineGame.getPosition().board[squareIndex(info.square.file, info.square.rank)];
+    if (!piece) {
+      set({ hoveredPieceTooltip: null });
+      return;
+    }
+    set({
+      hoveredPieceTooltip: {
+        label: `${PIECE_VN_MAP[piece.type]} (${piece.color === 'w' ? 'Đỏ' : 'Đen'})`,
+        clientX: info.clientX,
+        clientY: info.clientY,
+      },
+    });
+  },
+
+  handleLockedBoardClick() {
+    const s = get();
+    if (s.phase === 'playing' && s.match?.result.status === 'playing' && s.myColor !== s.turn) {
+      showWarningAlert('info', 'Lượt của đối thủ', 'Hãy chờ đối thủ đi xong nước của họ.');
+    }
+  },
+
+  completeCaptureFlight(flightId) {
+    const s = get();
+    if (!s.activeCaptureFlight || s.activeCaptureFlight.id !== flightId) return;
+    const attacker = s.activeCaptureFlight.attackerColor;
+    const tray = attacker === 'w' ? s.capturedByRed : s.capturedByBlack;
+    const arrivedIdx = Math.max(0, tray.length - 1);
+
+    syncSoundEnabled();
+    soundManager.playTrayArrive();
+
+    set({
+      activeCaptureFlight: null,
+      pendingCaptureTray: null,
+      justArrivedTray: { attackerColor: attacker, index: arrivedIdx },
+    });
+
+    clearCaptureFlightTimers();
+    traySettleTimer = setTimeout(() => {
+      if (get().justArrivedTray?.index === arrivedIdx) {
+        set({ justArrivedTray: null });
+      }
+    }, 340);
+  },
+
+  async sendDrawOffer() {
+    const { roomId, uid, match } = get();
+    if (!roomId || !uid || !match || match.result.status !== 'playing') return;
+    try {
+      await offerOnlineDraw(roomId, uid);
+      showWarningAlert('info', 'Đã gửi lời xin hòa', 'Đang chờ đối thủ phản hồi.');
+    } catch (err) {
+      set({ errorMessage: formatOnlineError(err) });
+    }
+  },
+
+  async respondDraw(accept) {
+    const { roomId, uid, match } = get();
+    if (!roomId || !uid || !match || match.result.status !== 'playing') return;
+    try {
+      await respondOnlineDraw(roomId, uid, accept);
+    } catch (err) {
+      set({ errorMessage: formatOnlineError(err) });
+    }
+  },
+
+  async resignMatch() {
+    const { roomId, uid } = get();
+    set({ confirmResignOpen: false });
+    if (!roomId || !uid) return;
+    try {
+      await resignOnlineMatch(roomId, uid);
+    } catch (err) {
+      set({ errorMessage: formatOnlineError(err) });
+    }
+  },
+}));
+
+export function getOnlineResultSummary(match: MatchDoc, myColor: Color | null): {
+  title: string;
+  tone: 'win' | 'loss' | 'draw';
+} {
+  if (match.result.status === 'draw') {
+    return { title: 'Ván cờ hòa!', tone: 'draw' };
+  }
+  const winnerColor: Color = match.result.status === 'red_win' ? 'w' : 'b';
+  if (myColor === null) {
+    return {
+      title: winnerColor === 'w' ? 'Quân Đỏ thắng' : 'Quân Đen thắng',
+      tone: 'draw',
+    };
+  }
+  return winnerColor === myColor
+    ? { title: 'Chiến thắng!', tone: 'win' }
+    : { title: 'Bạn đã thua', tone: 'loss' };
+}
+
+export { oppositeColor };

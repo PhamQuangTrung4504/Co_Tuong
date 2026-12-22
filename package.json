@@ -18,6 +18,7 @@
   "dependencies": {
     "@fontsource/be-vietnam-pro": "^5.3.1",
     "@fontsource/jetbrains-mono": "^5.3.1",
+    "firebase": "^13.5.1",
     "pikafish-js": "^1.0.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",

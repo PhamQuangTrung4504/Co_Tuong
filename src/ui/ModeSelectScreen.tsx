@@ -2,11 +2,12 @@ import { useEffect, useRef } from 'react';
 import { getPieceSpriteUrl, preloadPieceArtAssets } from '../assets/game/pieceArtCatalog';
 import { DIFFICULTY_LEVELS } from '../config/aiLevels';
 import { TIME_CONTROLS } from '../config/timeControls';
+import { useOnlineStore } from '../online/onlineStore';
 import { MenuPreview3D } from '../renderer/MenuPreview3D';
 import type { GameMode } from '../rules/types';
 import { useGameStore } from '../state/gameStore';
 import btn from './GameButton.module.css';
-import { IconBook, IconCheck, IconClock, IconPlay, IconSettings } from './Icons';
+import { IconBook, IconCheck, IconClock, IconPlay, IconSettings, IconUsers } from './Icons';
 import styles from './ModeSelectScreen.module.css';
 import { SceneryBackdrop } from './SceneryBackdrop';
 
@@ -87,6 +88,7 @@ export function ModeSelectScreen() {
   const setRulesOpen = useGameStore((s) => s.setRulesOpen);
   const setSettingsOpen = useGameStore((s) => s.setSettingsOpen);
   const preloadXiangqiEngine = useGameStore((s) => s.preloadXiangqiEngine);
+  const openOnlineLobby = useOnlineStore((s) => s.openOnlineLobby);
 
   useEffect(() => {
     preloadXiangqiEngine();
@@ -117,6 +119,15 @@ export function ModeSelectScreen() {
           </div>
 
           <div className={styles.headerActions}>
+            <button
+              type="button"
+              className={`${btn.btn} ${btn.gold}`}
+              onClick={() => openOnlineLobby({ tab: 'create' })}
+              data-testid="open-online-btn"
+            >
+              <IconUsers size={15} />
+              <span>Chơi Online (Bạn bè)</span>
+            </button>
             <button
               type="button"
               className={`${btn.btn} ${btn.teal}`}
