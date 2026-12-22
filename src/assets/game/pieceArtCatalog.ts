@@ -30,6 +30,26 @@ export const PIECE_MATERIAL_MAPS = {
   faceRoughness: assetUrl('assets/game/pieces/face-roughness.png'),
 } as const;
 
+/**
+ * Dedicated artwork channel for the two master General pieces.
+ * These paths are intentionally separate from generic piece materials so the
+ * Red and Black Generals can be art-directed and approved before rollout.
+ */
+export const MASTER_GENERAL_ASSET_URLS = {
+  faceAlbedo: {
+    w: assetUrl('assets/game/pieces/master-general/face-red.webp'),
+    b: assetUrl('assets/game/pieces/master-general/face-black.webp'),
+  },
+  bodyAlbedo: {
+    w: assetUrl('assets/game/pieces/master-general/body-red-albedo.webp'),
+    b: assetUrl('assets/game/pieces/master-general/body-black-albedo.webp'),
+  },
+  bodyNormal: assetUrl('assets/game/pieces/master-general/body-normal.png'),
+  bodyRoughness: assetUrl('assets/game/pieces/master-general/body-roughness.png'),
+  faceNormal: assetUrl('assets/game/pieces/master-general/face-normal.png'),
+  faceRoughness: assetUrl('assets/game/pieces/master-general/face-roughness.png'),
+} as const;
+
 export const BOARD_ASSET_URLS = {
   woodAlbedo: assetUrl('assets/game/board/board-wood-albedo.webp'),
   woodNormal: assetUrl('assets/game/board/board-wood-normal.png'),
@@ -45,6 +65,7 @@ export const SCENERY_ASSET_URLS = {
 } as const;
 
 export function getPieceFaceTextureUrl(color: Color, type: PieceType): string {
+  if (type === 'k') return MASTER_GENERAL_ASSET_URLS.faceAlbedo[color];
   return assetUrl(`assets/game/pieces/${SIDE_DIR[color]}-${type}.webp`);
 }
 
