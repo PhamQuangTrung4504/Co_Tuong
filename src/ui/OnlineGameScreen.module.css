@@ -255,6 +255,38 @@
   margin-top: 0.3rem;
 }
 
+.rematchBox {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.72rem 0.8rem;
+  border-radius: var(--radius-md);
+  background: rgba(16, 10, 6, 0.72);
+  border: 1px solid rgba(235, 194, 118, 0.34);
+}
+
+.rematchText {
+  margin: 0;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: #f8e8c6;
+}
+
+.countdownPill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.22rem 0.68rem;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: rgba(255, 245, 224, 0.1);
+  border: 1px solid rgba(218, 178, 114, 0.28);
+  color: #e9d7b5;
+}
+
 .confirmRow {
   width: 100%;
   display: grid;

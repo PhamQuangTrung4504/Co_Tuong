@@ -346,25 +346,24 @@ export function GameScreen() {
                 <span className={styles.engineBadge} data-testid="engine-badge">
                   {engineStatus.label}
                 </span>
+              </div>
+              <div className={styles.statusRow}>
                 {aiThinking ? (
                   <span className={styles.thinkingBadge} data-testid="ai-thinking">
                     <span className={styles.pulseDot} aria-hidden="true" />
                     <span>Đang tính…</span>
                   </span>
-                ) : null}
-              </div>
-              <div className={styles.subRow}>
-                {engineStatus.tier === 'pikafish-loading' &&
-                engineStatus.netProgress !== null ? (
+                ) : engineStatus.tier === 'pikafish-loading' &&
+                  engineStatus.netProgress !== null ? (
                   <span className={styles.netProgress}>
                     Nạp NNUE: {engineStatus.netProgress}%
                   </span>
                 ) : engineTelemetry ? (
-                  <span className={styles.telemetry}>
+                  <span className={styles.statusIdle}>
                     Độ sâu {engineTelemetry.depth} · Điểm {evalText}
                   </span>
                 ) : (
-                  <span className={styles.telemetry}>{engineStatus.detail}</span>
+                  <span className={styles.statusIdle}>{engineStatus.detail}</span>
                 )}
               </div>
             </div>
@@ -497,16 +496,17 @@ export function GameScreen() {
                 <span className={styles.playerName}>
                   Bạn ({playerColor === 'w' ? 'Quân Đỏ' : 'Quân Đen'})
                 </span>
+              </div>
+              <div className={styles.statusRow}>
                 {isPlayerTurn ? (
                   <span className={styles.yourTurnBadge} data-testid="your-turn-badge">
                     Lượt của bạn
                   </span>
-                ) : null}
-              </div>
-              <div className={styles.subRow}>
-                <span className={styles.telemetry}>
-                  {mode === 'xiangqi' ? 'Cờ Tướng chuẩn' : 'Cờ Úp Việt Nam'}
-                </span>
+                ) : (
+                  <span className={styles.statusIdle}>
+                    {mode === 'xiangqi' ? 'Cờ Tướng chuẩn' : 'Cờ Úp Việt Nam'}
+                  </span>
+                )}
               </div>
             </div>
           </div>

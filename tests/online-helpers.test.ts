@@ -8,6 +8,8 @@ import {
   CHAT_MAX_MESSAGES,
   computeCapturedFromFen,
   computeLiveOnlineClock,
+  computeRematchRemainingSec,
+  computeRematchState,
   formatMatchResultReason,
   generateRoomCode,
   HIDDEN_GRACE_MS,
@@ -20,6 +22,7 @@ import {
   ruleColorToOnlineColor,
   STALE_SEEN_MS,
   type ChatMessage,
+  type MatchDoc,
   type RoomDoc,
 } from '../src/online/types';
 import { START_FEN } from '../src/rules/xiangqi/board';
@@ -246,5 +249,79 @@ describe('online helpers', () => {
       },
     });
     expect('ignored' in body.fields).toBe(false);
+  });
+
+  it('computes rematch state swapping sides, incrementing round, resetting ply and zero undefined keys', () => {
+    const now = 500_000;
+    const room: RoomDoc = {
+      hostUid: 'host-1',
+      guestUid: 'guest-1',
+      status: 'finished',
+      hostColor: 'red',
+      timeControl: { initialMs: 600_000, incrementMs: 5_000 },
+      createdAt: now - 300_000,
+      expiresAt: now + 3_600_000,
+      hostLastSeenAt: now,
+      guestLastSeenAt: now,
+      hostHiddenAt: null,
+      guestHiddenAt: null,
+      guestLeftAt: null,
+      kickedUids: [],
+      closedReason: null,
+      round: 1,
+      rematchRequestedBy: 'host-1',
+      rematchExpiresAt: now + 50_000,
+    };
+    const match: MatchDoc = {
+      hostUid: 'host-1',
+      guestUid: 'guest-1',
+      redUid: 'host-1',
+      blackUid: 'guest-1',
+      board: '4k4/9/9/9/9/9/9/9/4R4/4K4 w - - 0 25',
+      currentTurn: 'black',
+      ply: 48,
+      lastMove: { from: 'e1', to: 'e9', captured: 'r' },
+      positionHash: 'deadbeef',
+      clock: { redRemainingMs: 120_000, blackRemainingMs: 80_000, turnStartedAt: now - 5_000 },
+      drawOfferBy: 'host-1',
+      result: { status: 'red_win', reason: 'checkmate' },
+      updatedAt: now - 2_000,
+      round: 1,
+    };
+
+    const { nextMatch, nextRoomPatch } = computeRematchState(match, room, 'newhash', now);
+    expect(nextMatch.round).toBe(2);
+    expect(nextMatch.ply).toBe(0);
+    expect(nextMatch.redUid).toBe('guest-1');
+    expect(nextMatch.blackUid).toBe('host-1');
+    expect(nextMatch.board).toBe(START_FEN);
+    expect(nextMatch.currentTurn).toBe('red');
+    expect(nextMatch.lastMove).toBeNull();
+    expect(nextMatch.drawOfferBy).toBeNull();
+    expect(nextMatch.result).toEqual({ status: 'playing' });
+    expect(nextMatch.clock).toEqual({
+      redRemainingMs: 600_000,
+      blackRemainingMs: 600_000,
+      turnStartedAt: now,
+    });
+    expect(nextRoomPatch.hostColor).toBe('black');
+    expect(nextRoomPatch.status).toBe('playing');
+    expect(nextRoomPatch.round).toBe(2);
+    expect(nextRoomPatch.rematchRequestedBy).toBeNull();
+    expect(nextRoomPatch.rematchExpiresAt).toBeNull();
+
+    for (const v of Object.values(nextMatch)) {
+      expect(v).not.toBeUndefined();
+    }
+    for (const v of Object.values(nextRoomPatch)) {
+      expect(v).not.toBeUndefined();
+    }
+  });
+
+  it('clamps rematch countdown seconds accurately', () => {
+    expect(computeRematchRemainingSec(null, 10_000)).toBe(0);
+    expect(computeRematchRemainingSec(10_000, 15_000)).toBe(0);
+    expect(computeRematchRemainingSec(69_200, 10_000)).toBe(60);
+    expect(computeRematchRemainingSec(10_100, 10_000)).toBe(1);
   });
 });

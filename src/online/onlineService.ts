@@ -24,11 +24,13 @@ import {
   buildFirestoreRestPatchBody,
   buildLastMovePayload,
   CHAT_MAX_MESSAGES,
+  computeRematchState,
   generateRoomCode,
   isRoomJoinable,
   mapXiangqiStatusToMatchResult,
   normalizeRoomCode,
   onlineColorToRuleColor,
+  REMATCH_TIMEOUT_MS,
   STALE_SEEN_MS,
   type ChatDoc,
   type ChatMessage,
@@ -123,6 +125,9 @@ export async function createRoom(opts: {
       guestLeftAt: null,
       kickedUids: [],
       closedReason: null,
+      round: 1,
+      rematchRequestedBy: null,
+      rematchExpiresAt: null,
     };
 
     const created = await runTransaction(db, async (tx) => {
@@ -244,6 +249,7 @@ export async function joinRoom(
       drawOfferBy: null,
       result: { status: 'playing' },
       updatedAt: now,
+      round: typeof room.round === 'number' ? room.round : 1,
     };
 
     const initialChat: ChatDoc = {
@@ -398,6 +404,125 @@ export function sendPageHideKeepalive(roomId: string, isHost: boolean): void {
   }
 }
 
+/**
+ * Best-effort keepalive REST DELETE triggered on `pagehide` when a match is already finished.
+ */
+export function sendFinishedCleanupKeepalive(roomId: string): void {
+  const token = getCachedIdToken();
+  if (!token || typeof fetch !== 'function') return;
+
+  const base = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/(default)/documents`;
+  const headers = { Authorization: `Bearer ${token}` };
+
+  for (const col of ['matches', 'chats', 'rooms']) {
+    try {
+      void fetch(`${base}/${col}/${encodeURIComponent(roomId)}`, {
+        method: 'DELETE',
+        headers,
+        keepalive: true,
+      }).catch(() => undefined);
+    } catch {
+      // Best-effort only
+    }
+  }
+}
+
+/**
+ * Fault-tolerant cleanup for finished room documents (`matches`, `chats`, `rooms`).
+ * Wraps each delete independently so peer-first deletion never triggers a UI error.
+ */
+export async function cleanupFinishedRoomData(roomId: string): Promise<void> {
+  const db = getOnlineDb();
+  for (const col of ['matches', 'chats', 'rooms'] as const) {
+    try {
+      await deleteDoc(doc(db, col, roomId));
+    } catch {
+      // Ignore already-deleted or permission race if opponent cleaned up first
+    }
+  }
+}
+
+export async function requestRematch(roomId: string, uid: string): Promise<void> {
+  const db = getOnlineDb();
+  const roomRef = doc(db, 'rooms', roomId);
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(roomRef);
+    if (!snap.exists()) {
+      throw new OnlineError('ROOM_NOT_FOUND', 'Phòng đấu đã được dọn dẹp.');
+    }
+    const room = snap.data() as RoomDoc;
+    if (room.status !== 'finished') {
+      throw new OnlineError('UNKNOWN', 'Chưa thể yêu cầu tái đấu ở trạng thái hiện tại.');
+    }
+    const now = Date.now();
+    const expiresAt =
+      typeof room.rematchExpiresAt === 'number' && room.rematchExpiresAt > now
+        ? room.rematchExpiresAt
+        : now + REMATCH_TIMEOUT_MS;
+    tx.update(roomRef, {
+      rematchRequestedBy: uid,
+      rematchExpiresAt: expiresAt,
+    });
+  });
+}
+
+export async function cancelRematchRequest(roomId: string, uid: string): Promise<void> {
+  const db = getOnlineDb();
+  const roomRef = doc(db, 'rooms', roomId);
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(roomRef);
+    if (!snap.exists()) return;
+    const room = snap.data() as RoomDoc;
+    if (room.rematchRequestedBy === uid) {
+      tx.update(roomRef, { rematchRequestedBy: null });
+    }
+  });
+}
+
+export async function acceptRematch(roomId: string, uid: string): Promise<MatchDoc> {
+  const db = getOnlineDb();
+  const roomRef = doc(db, 'rooms', roomId);
+  const matchRef = doc(db, 'matches', roomId);
+  const chatRef = doc(db, 'chats', roomId);
+
+  return runTransaction(db, async (tx) => {
+    const [roomSnap, matchSnap] = await Promise.all([tx.get(roomRef), tx.get(matchRef)]);
+    if (!roomSnap.exists() || !matchSnap.exists()) {
+      throw new OnlineError('ROOM_NOT_FOUND', 'Phòng đấu đã được dọn dẹp.');
+    }
+    const room = roomSnap.data() as RoomDoc;
+    const match = matchSnap.data() as MatchDoc;
+    if (room.status !== 'finished' || match.result.status === 'playing') {
+      throw new OnlineError('UNKNOWN', 'Không thể bắt đầu ván tái đấu.');
+    }
+    if (!room.rematchRequestedBy || room.rematchRequestedBy === uid) {
+      throw new OnlineError('UNKNOWN', 'Yêu cầu tái đấu không còn hiệu lực.');
+    }
+    if (room.hostUid !== uid && room.guestUid !== uid) {
+      throw new OnlineError('NOT_PARTICIPANT', 'Bạn không phải người chơi trong phòng này.');
+    }
+
+    const now = Date.now();
+    const initialGame = new XiangqiGame();
+    const { nextMatch, nextRoomPatch } = computeRematchState(
+      match,
+      room,
+      initialGame.zobrist.toString(16),
+      now,
+    );
+
+    tx.set(matchRef, nextMatch);
+    tx.update(roomRef, nextRoomPatch);
+    tx.set(chatRef, {
+      hostUid: room.hostUid,
+      guestUid: match.guestUid,
+      messages: [],
+    });
+
+    return nextMatch;
+  });
+}
+
 export async function leaveRoomAsHost(roomId: string): Promise<void> {
   const db = getOnlineDb();
   const batch = writeBatch(db);
@@ -459,6 +584,8 @@ export async function leaveRoomAsGuest(
         guestLastSeenAt: null,
         guestHiddenAt: null,
         guestLeftAt: now,
+        rematchRequestedBy: null,
+        rematchExpiresAt: now + REMATCH_TIMEOUT_MS,
       });
     }).catch(() => undefined);
   }
@@ -525,6 +652,8 @@ export async function evictDisconnectedGuest(
       guestLastSeenAt: null,
       guestHiddenAt: null,
       guestLeftAt: now,
+      rematchRequestedBy: null,
+      rematchExpiresAt: now + REMATCH_TIMEOUT_MS,
     });
   });
 }
@@ -598,7 +727,11 @@ export async function submitOnlineMove(
             result: timeoutMatch.result,
             updatedAt: now,
           });
-          tx.update(roomRef, { status: 'finished' });
+          tx.update(roomRef, {
+            status: 'finished',
+            rematchRequestedBy: null,
+            rematchExpiresAt: now + REMATCH_TIMEOUT_MS,
+          });
           return { match: timeoutMatch, record: null, timedOut: true };
         }
         redRemainingMs += Math.max(0, timeControl.incrementMs);
@@ -622,7 +755,11 @@ export async function submitOnlineMove(
             result: timeoutMatch.result,
             updatedAt: now,
           });
-          tx.update(roomRef, { status: 'finished' });
+          tx.update(roomRef, {
+            status: 'finished',
+            rematchRequestedBy: null,
+            rematchExpiresAt: now + REMATCH_TIMEOUT_MS,
+          });
           return { match: timeoutMatch, record: null, timedOut: true };
         }
         blackRemainingMs += Math.max(0, timeControl.incrementMs);
@@ -666,7 +803,11 @@ export async function submitOnlineMove(
     });
 
     if (result.status !== 'playing') {
-      tx.update(roomRef, { status: 'finished' });
+      tx.update(roomRef, {
+        status: 'finished',
+        rematchRequestedBy: null,
+        rematchExpiresAt: now + REMATCH_TIMEOUT_MS,
+      });
     }
 
     return { match: nextMatch, record, timedOut: false };
@@ -700,7 +841,11 @@ export async function resignOnlineMatch(roomId: string, uid: string): Promise<vo
       result: { status: winnerStatus, reason: 'resign' },
       updatedAt: now,
     });
-    tx.update(roomRef, { status: 'finished' });
+    tx.update(roomRef, {
+      status: 'finished',
+      rematchRequestedBy: null,
+      rematchExpiresAt: now + REMATCH_TIMEOUT_MS,
+    });
   });
 }
 
@@ -747,7 +892,11 @@ export async function respondOnlineDraw(
         result: { status: 'draw', reason: 'agreed-draw' },
         updatedAt: now,
       });
-      tx.update(roomRef, { status: 'finished' });
+      tx.update(roomRef, {
+        status: 'finished',
+        rematchRequestedBy: null,
+        rematchExpiresAt: now + REMATCH_TIMEOUT_MS,
+      });
     } else {
       tx.update(matchRef, {
         drawOfferBy: null,
@@ -793,7 +942,11 @@ export async function claimOnlineTimeout(
       result: { status: resultStatus, reason: 'timeout-total' },
       updatedAt: now,
     });
-    tx.update(roomRef, { status: 'finished' });
+    tx.update(roomRef, {
+      status: 'finished',
+      rematchRequestedBy: null,
+      rematchExpiresAt: now + REMATCH_TIMEOUT_MS,
+    });
   });
 }
 

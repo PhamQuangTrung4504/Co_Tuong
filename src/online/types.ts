@@ -1,5 +1,5 @@
 import type { Color, GameStatus, PieceType } from '../rules/types';
-import { parseFen } from '../rules/xiangqi/board';
+import { parseFen, START_FEN } from '../rules/xiangqi/board';
 import type { CapturedTrayItem } from '../state/gameStore';
 import type { ClockSnapshot } from '../timer/GameClock';
 
@@ -32,6 +32,9 @@ export interface RoomDoc {
   guestLeftAt?: number | null;
   kickedUids: string[];
   closedReason?: string | null;
+  round?: number;
+  rematchRequestedBy?: string | null;
+  rematchExpiresAt?: number | null;
 }
 
 export interface ChatMessage {
@@ -51,6 +54,7 @@ export interface ChatDoc {
 export const HEARTBEAT_INTERVAL_MS = 20_000;
 export const HIDDEN_GRACE_MS = 15_000;
 export const STALE_SEEN_MS = 45_000;
+export const REMATCH_TIMEOUT_MS = 60_000;
 export const CHAT_MAX_MESSAGES = 50;
 export const CHAT_MAX_LENGTH = 200;
 export const CHAT_COOLDOWN_MS = 1_000;
@@ -92,6 +96,7 @@ export interface MatchDoc {
   drawOfferBy: string | null;
   result: MatchResult;
   updatedAt: number;
+  round?: number;
 }
 
 export type OnlineTimePresetId = '15m_0s' | '10m_5s' | '5m_3s' | 'unlimited';
@@ -470,4 +475,67 @@ export function buildFirestoreRestPatchBody(
     }
   }
   return { fields: encoded };
+}
+
+export function computeRematchRemainingSec(
+  expiresAt: number | null | undefined,
+  nowMs: number,
+): number {
+  if (typeof expiresAt !== 'number' || !Number.isFinite(expiresAt)) return 0;
+  return Math.max(0, Math.ceil((expiresAt - nowMs) / 1000));
+}
+
+export function computeRematchState(
+  currentMatch: MatchDoc,
+  currentRoom: RoomDoc,
+  positionHash: string,
+  nowMs: number,
+): { nextMatch: MatchDoc; nextRoomPatch: Partial<RoomDoc> } {
+  const prevRound =
+    typeof currentMatch.round === 'number' && Number.isFinite(currentMatch.round)
+      ? currentMatch.round
+      : typeof currentRoom.round === 'number' && Number.isFinite(currentRoom.round)
+        ? currentRoom.round
+        : 1;
+  const nextRound = prevRound + 1;
+  const nextRedUid = currentMatch.blackUid;
+  const nextBlackUid = currentMatch.redUid;
+  const nextHostColor: OnlineColor =
+    nextRedUid === currentRoom.hostUid ? 'red' : 'black';
+
+  const nextMatch: MatchDoc = {
+    hostUid: currentRoom.hostUid,
+    guestUid: currentMatch.guestUid,
+    redUid: nextRedUid,
+    blackUid: nextBlackUid,
+    board: START_FEN,
+    currentTurn: 'red',
+    ply: 0,
+    lastMove: null,
+    positionHash,
+    clock: {
+      redRemainingMs: Math.max(0, Math.floor(currentRoom.timeControl.initialMs)),
+      blackRemainingMs: Math.max(0, Math.floor(currentRoom.timeControl.initialMs)),
+      turnStartedAt: nowMs,
+    },
+    drawOfferBy: null,
+    result: { status: 'playing' },
+    updatedAt: nowMs,
+    round: nextRound,
+  };
+
+  const nextRoomPatch: Partial<RoomDoc> = {
+    status: 'playing',
+    hostColor: nextHostColor,
+    round: nextRound,
+    rematchRequestedBy: null,
+    rematchExpiresAt: null,
+    hostHiddenAt: null,
+    guestHiddenAt: null,
+    guestLeftAt: null,
+    hostLastSeenAt: nowMs,
+    guestLastSeenAt: nowMs,
+  };
+
+  return { nextMatch, nextRoomPatch };
 }

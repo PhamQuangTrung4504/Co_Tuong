@@ -119,6 +119,10 @@ export function OnlineGameScreen() {
   const confirmKickOpen = useOnlineStore((s) => s.confirmKickOpen);
   const clockSnapshot = useOnlineStore((s) => s.clockSnapshot);
   const isSubmittingMove = useOnlineStore((s) => s.isSubmittingMove);
+  const finishedSnapshot = useOnlineStore((s) => s.finishedSnapshot);
+  const rematchCountdownSec = useOnlineStore((s) => s.rematchCountdownSec);
+  const roomCleanedUp = useOnlineStore((s) => s.roomCleanedUp);
+  const rematchBusy = useOnlineStore((s) => s.rematchBusy);
   const chatMessages = useOnlineStore((s) => s.chatMessages);
   const unreadChatCount = useOnlineStore((s) => s.unreadChatCount);
   const lastChatSentAt = useOnlineStore((s) => s.lastChatSentAt);
@@ -139,6 +143,10 @@ export function OnlineGameScreen() {
   const sendDrawOffer = useOnlineStore((s) => s.sendDrawOffer);
   const respondDraw = useOnlineStore((s) => s.respondDraw);
   const resignMatch = useOnlineStore((s) => s.resignMatch);
+  const requestRematchAction = useOnlineStore((s) => s.requestRematchAction);
+  const cancelRematchAction = useOnlineStore((s) => s.cancelRematchAction);
+  const acceptRematchAction = useOnlineStore((s) => s.acceptRematchAction);
+  const declineRematchAction = useOnlineStore((s) => s.declineRematchAction);
   const kickCurrentGuest = useOnlineStore((s) => s.kickCurrentGuest);
   const resolveDisconnectedGuest = useOnlineStore((s) => s.resolveDisconnectedGuest);
   const leaveMatch = useOnlineStore((s) => s.leaveMatch);
@@ -271,10 +279,16 @@ export function OnlineGameScreen() {
     }
   };
 
+  const effectiveMatch = match ?? finishedSnapshot?.match ?? null;
+  const effectiveRoom = room ?? finishedSnapshot?.room ?? null;
+  const effectiveMatchMyColor = myColor ?? finishedSnapshot?.myColor ?? null;
   const resultSummary =
-    match && match.result.status !== 'playing'
-      ? getOnlineResultSummary(match, myColor)
+    effectiveMatch && effectiveMatch.result.status !== 'playing'
+      ? getOnlineResultSummary(effectiveMatch, effectiveMatchMyColor)
       : null;
+  const rematchRequestedBy = effectiveRoom?.rematchRequestedBy ?? null;
+  const iSentRematch = Boolean(uid && rematchRequestedBy && rematchRequestedBy === uid);
+  const oppSentRematch = Boolean(uid && rematchRequestedBy && rematchRequestedBy !== uid);
 
   const renderMoreOptionsContent = () => (
     <>
@@ -451,29 +465,19 @@ export function OnlineGameScreen() {
                 {roomId ? (
                   <span className={onlineStyles.roomBadge}>Phòng: {roomId}</span>
                 ) : null}
+              </div>
+              <div className={styles.statusRow}>
                 {isOpponentTurn ? (
                   <span className={styles.thinkingBadge}>
                     <span className={styles.pulseDot} aria-hidden="true" />
                     <span>Đang chờ đối thủ đi…</span>
                   </span>
-                ) : null}
-                {isHost && room?.guestUid ? (
-                  <button
-                    type="button"
-                    className={onlineStyles.kickQuickBtn}
-                    onClick={() => openModalExclusive(() => setConfirmKickOpen(true))}
-                    data-testid="online-kick-quick-btn"
-                  >
-                    <IconUserX size={12} />
-                    <span>Đá khỏi phòng</span>
-                  </button>
-                ) : null}
-              </div>
-              <div className={styles.subRow}>
-                <span className={styles.telemetry}>
-                  {opponentColor === 'w' ? 'Quân Đỏ' : 'Quân Đen'} ·{' '}
-                  {room ? formatOnlineTimeControlLabel(room.timeControl) : 'Online 1vs1'}
-                </span>
+                ) : (
+                  <span className={styles.statusIdle}>
+                    {opponentColor === 'w' ? 'Quân Đỏ' : 'Quân Đen'} ·{' '}
+                    {room ? formatOnlineTimeControlLabel(room.timeControl) : 'Online 1vs1'}
+                  </span>
+                )}
               </div>
             </div>
           </div>
@@ -631,14 +635,15 @@ export function OnlineGameScreen() {
                 <span className={styles.playerName}>
                   {displayName || 'Bạn'} ({effectiveMyColor === 'w' ? 'Đỏ' : 'Đen'})
                 </span>
+              </div>
+              <div className={styles.statusRow}>
                 {isMyTurn ? (
                   <span className={styles.yourTurnBadge}>
                     {isSubmittingMove ? 'Đang gửi…' : 'Lượt của bạn'}
                   </span>
-                ) : null}
-              </div>
-              <div className={styles.subRow}>
-                <span className={styles.telemetry}>Cờ Tướng Online · Trực tiếp</span>
+                ) : (
+                  <span className={styles.statusIdle}>Cờ Tướng Online · Trực tiếp</span>
+                )}
               </div>
             </div>
           </div>
@@ -857,7 +862,7 @@ export function OnlineGameScreen() {
       ) : null}
 
       {/* Match Result Modal */}
-      {resultSummary && match ? (
+      {resultSummary && effectiveMatch ? (
         <div
           className={onlineStyles.modalBackdrop}
           role="dialog"
@@ -878,24 +883,83 @@ export function OnlineGameScreen() {
             </div>
             <h2 className={onlineStyles.modalTitle}>{resultSummary.title}</h2>
             <p className={onlineStyles.modalSub}>
-              {formatMatchResultReason(match.result.reason)} · Tổng cộng {match.ply} nước đi.
+              {formatMatchResultReason(effectiveMatch.result.reason)} · Tổng cộng{' '}
+              {effectiveMatch.ply} nước đi.
             </p>
+
+            <span className={onlineStyles.countdownPill} data-testid="rematch-countdown">
+              {roomCleanedUp
+                ? 'Phòng đã được tự động dọn sạch'
+                : `Tự dọn phòng sau ${rematchCountdownSec}s nếu không tái đấu`}
+            </span>
+
             <div className={onlineStyles.modalActions}>
-              <button
-                type="button"
-                className={`${btn.btn} ${btn.lg} ${btn.primary}`}
-                onClick={() => void leaveMatch({ cleanup: true, returnToLobby: false })}
-                data-testid="online-cleanup-home-btn"
-              >
-                <IconTrash size={15} />
-                <span>Dọn phòng &amp; Về trang chính</span>
-              </button>
+              {!roomCleanedUp ? (
+                iSentRematch ? (
+                  <div className={onlineStyles.rematchBox} data-testid="rematch-waiting-box">
+                    <p className={onlineStyles.rematchText}>Đang chờ đối thủ đồng ý…</p>
+                    <button
+                      type="button"
+                      className={`${btn.btn} ${btn.secondary}`}
+                      disabled={rematchBusy}
+                      onClick={() => void cancelRematchAction()}
+                      data-testid="cancel-rematch-btn"
+                    >
+                      Hủy yêu cầu
+                    </button>
+                  </div>
+                ) : oppSentRematch ? (
+                  <div className={onlineStyles.rematchBox} data-testid="rematch-incoming-box">
+                    <p className={onlineStyles.rematchText}>Đối thủ muốn chơi tiếp (đổi màu quân)</p>
+                    <div className={onlineStyles.confirmRow}>
+                      <button
+                        type="button"
+                        className={`${btn.btn} ${btn.primary}`}
+                        disabled={rematchBusy}
+                        onClick={() => void acceptRematchAction()}
+                        data-testid="accept-rematch-btn"
+                      >
+                        Đồng ý chơi tiếp
+                      </button>
+                      <button
+                        type="button"
+                        className={`${btn.btn} ${btn.secondary}`}
+                        disabled={rematchBusy}
+                        onClick={() => void declineRematchAction()}
+                        data-testid="decline-rematch-btn"
+                      >
+                        Từ chối
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className={`${btn.btn} ${btn.lg} ${btn.gold}`}
+                    disabled={rematchBusy}
+                    onClick={() => void requestRematchAction()}
+                    data-testid="online-rematch-btn"
+                  >
+                    <span>Chơi tiếp (Tái đấu)</span>
+                  </button>
+                )
+              ) : null}
+
               <button
                 type="button"
                 className={`${btn.btn} ${btn.secondary}`}
                 onClick={() => void leaveMatch({ cleanup: true, returnToLobby: true })}
               >
                 Về sảnh Online
+              </button>
+              <button
+                type="button"
+                className={`${btn.btn} ${btn.primary}`}
+                onClick={() => void leaveMatch({ cleanup: true, returnToLobby: false })}
+                data-testid="online-cleanup-home-btn"
+              >
+                <IconTrash size={15} />
+                <span>Dọn phòng &amp; Về trang chính</span>
               </button>
             </div>
           </div>

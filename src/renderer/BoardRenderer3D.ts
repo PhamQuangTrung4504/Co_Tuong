@@ -148,6 +148,8 @@ export class BoardRenderer3D {
   private boardGridMesh!: THREE.Mesh;
 
   private resizeObserver: ResizeObserver;
+  private lastContainerW = 0;
+  private lastContainerH = 0;
   private dprMediaQuery: MediaQueryList | null = null;
   private rafId: number | null = null;
   private lastFrameTime = 0;
@@ -559,7 +561,7 @@ export class BoardRenderer3D {
 
   private applyQualitySettings(): void {
     this.syncPixelRatio();
-    this.handleResize();
+    this.handleResize(true);
   }
 
   private onContextLost = (e: Event): void => {
@@ -569,7 +571,7 @@ export class BoardRenderer3D {
   private onContextRestored = (): void => {
     if (this.destroyed) return;
     this.syncPixelRatio();
-    this.handleResize();
+    this.handleResize(true);
     this.needsRender = true;
     this.renderer.render(this.scene, this.camera);
   };
@@ -578,7 +580,7 @@ export class BoardRenderer3D {
     if (this.destroyed) return;
     this.bindDprWatcher();
     this.syncPixelRatio();
-    this.handleResize();
+    this.handleResize(true);
   };
 
   private bindDprWatcher(): void {
@@ -1326,10 +1328,21 @@ export class BoardRenderer3D {
     this.needsRender = true;
   }
 
-  private handleResize(): void {
+  private handleResize(force = false): void {
     if (this.destroyed) return;
     const width = Math.max(1, this.container.clientWidth);
     const height = Math.max(1, this.container.clientHeight);
+    if (
+      !force &&
+      this.lastContainerW > 0 &&
+      this.lastContainerH > 0 &&
+      Math.abs(width - this.lastContainerW) < 2 &&
+      Math.abs(height - this.lastContainerH) < 2
+    ) {
+      return;
+    }
+    this.lastContainerW = width;
+    this.lastContainerH = height;
     this.syncPixelRatio();
     this.updateCameraTransform();
     this.renderer.setSize(width, height, false);

@@ -30,7 +30,10 @@ import {
   saveDisplayName,
 } from './firebase';
 import {
+  acceptRematch,
+  cancelRematchRequest,
   claimOnlineTimeout,
+  cleanupFinishedRoomData,
   cleanupRoom,
   createRoom,
   evictDisconnectedGuest,
@@ -41,9 +44,11 @@ import {
   leaveRoomAsHost,
   offerOnlineDraw,
   reconnectRoom,
+  requestRematch,
   resignOnlineMatch,
   respondOnlineDraw,
   sendChatMessage,
+  sendFinishedCleanupKeepalive,
   sendPageHideKeepalive,
   sendPresenceHeartbeat,
   setPresenceVisibility,
@@ -56,11 +61,13 @@ import {
   CHAT_COOLDOWN_MS,
   computeCapturedFromFen,
   computeLiveOnlineClock,
+  computeRematchRemainingSec,
   HEARTBEAT_INTERVAL_MS,
   isPeerTimedOut,
   normalizeRoomCode,
   ONLINE_TIME_PRESETS,
   onlineColorToRuleColor,
+  REMATCH_TIMEOUT_MS,
   type ChatMessage,
   type MatchDoc,
   type OnlineColor,
@@ -139,6 +146,10 @@ interface OnlineStoreState {
   confirmResignOpen: boolean;
   confirmKickOpen: boolean;
   clockSnapshot: ClockSnapshot;
+  finishedSnapshot: { match: MatchDoc; room: RoomDoc; myColor: Color | null } | null;
+  rematchCountdownSec: number;
+  roomCleanedUp: boolean;
+  rematchBusy: boolean;
 
   bootstrapFromUrlOrSession: () => void;
   openOnlineLobby: (opts?: { tab?: 'create' | 'join'; prefillCode?: string }) => void;
@@ -170,6 +181,10 @@ interface OnlineStoreState {
   sendDrawOffer: () => Promise<void>;
   respondDraw: (accept: boolean) => Promise<void>;
   resignMatch: () => Promise<void>;
+  requestRematchAction: () => Promise<void>;
+  cancelRematchAction: () => Promise<void>;
+  acceptRematchAction: () => Promise<void>;
+  declineRematchAction: () => Promise<void>;
 }
 
 const soundManager = new SoundManager();
@@ -177,6 +192,8 @@ let rendererRef: BoardRenderer3D | null = null;
 let onlineGame: XiangqiGame | null = null;
 let onlineIdGrid: (string | null)[] = new Array(90).fill(null);
 let localPly = -1;
+let localRound = 1;
+let rematchCountdownIntervalId: ReturnType<typeof setInterval> | null = null;
 
 let roomUnsub: Unsubscribe | null = null;
 let matchUnsub: Unsubscribe | null = null;
@@ -284,6 +301,49 @@ function stopClockTicker(): void {
   lastClockKey = '';
 }
 
+function stopRematchCountdown(): void {
+  if (rematchCountdownIntervalId !== null) {
+    clearInterval(rematchCountdownIntervalId);
+    rematchCountdownIntervalId = null;
+  }
+}
+
+function markRoomCleanedUpLocally(): void {
+  clearAllSubscriptions();
+  stopClockTicker();
+  stopPresenceLifecycle();
+  stopRematchCountdown();
+  saveSessionRoomId(null);
+  clearRoomQueryParam();
+  useOnlineStore.setState({
+    roomCleanedUp: true,
+    rematchCountdownSec: 0,
+    rematchBusy: false,
+  });
+}
+
+function startRematchCountdown(expiresAt: number): void {
+  stopRematchCountdown();
+  const update = () => {
+    const s = useOnlineStore.getState();
+    if (!s.active || s.phase !== 'finished' || s.roomCleanedUp || !s.roomId) {
+      stopRematchCountdown();
+      return;
+    }
+    const sec = computeRematchRemainingSec(expiresAt, Date.now());
+    if (sec !== s.rematchCountdownSec) {
+      useOnlineStore.setState({ rematchCountdownSec: sec });
+    }
+    if (sec <= 0) {
+      const targetRoomId = s.roomId;
+      markRoomCleanedUpLocally();
+      void cleanupFinishedRoomData(targetRoomId);
+    }
+  };
+  update();
+  rematchCountdownIntervalId = setInterval(update, 1000);
+}
+
 function onVisibilityChange(): void {
   const s = useOnlineStore.getState();
   if (!s.active || !s.roomId || !s.room || !s.uid) return;
@@ -296,8 +356,13 @@ function onVisibilityChange(): void {
 function onPageHideOrUnload(): void {
   const s = useOnlineStore.getState();
   if (!s.active || !s.roomId || !s.room || !s.uid) return;
-  if (s.phase !== 'waiting' && s.phase !== 'playing') return;
   if (pageHideSentForRoom === s.roomId) return;
+  if (s.phase === 'finished' && !s.roomCleanedUp) {
+    pageHideSentForRoom = s.roomId;
+    sendFinishedCleanupKeepalive(s.roomId);
+    return;
+  }
+  if (s.phase !== 'waiting' && s.phase !== 'playing') return;
   pageHideSentForRoom = s.roomId;
   const isHost = s.room.hostUid === s.uid;
   sendPageHideKeepalive(s.roomId, isHost);
@@ -547,8 +612,10 @@ function resetLocalBoardState(): void {
   onlineGame = null;
   onlineIdGrid = new Array(90).fill(null);
   localPly = -1;
+  localRound = 1;
   timeoutClaimedForPly = -1;
   opponentNameFetchedForUid = null;
+  stopRematchCountdown();
   clearCaptureFlightTimers();
   if (animSafetyTimer) {
     clearTimeout(animSafetyTimer);
@@ -583,6 +650,10 @@ function exitRoomToMenu(noticeMessage?: string): void {
     confirmResignOpen: false,
     confirmKickOpen: false,
     loading: false,
+    finishedSnapshot: null,
+    rematchCountdownSec: 0,
+    roomCleanedUp: false,
+    rematchBusy: false,
   });
   if (noticeMessage) {
     showNoticeToast(noticeMessage);
@@ -776,6 +847,10 @@ function handleMatchSnapshot(match: MatchDoc | null): void {
   if (!s.active || !s.uid) return;
 
   if (!match) {
+    if (s.phase === 'finished') {
+      markRoomCleanedUpLocally();
+      return;
+    }
     if (s.room && s.room.hostUid === s.uid && s.room.status === 'waiting') {
       return;
     }
@@ -787,6 +862,36 @@ function handleMatchSnapshot(match: MatchDoc | null): void {
   }
 
   const myColor = resolveMyColor(match, s.uid);
+  const incomingRound = typeof match.round === 'number' ? match.round : 1;
+  const isRematchReset =
+    incomingRound > localRound ||
+    (s.phase === 'finished' && match.result.status === 'playing' && match.ply === 0);
+
+  if (isRematchReset) {
+    stopRematchCountdown();
+    localRound = incomingRound;
+    localPly = -1;
+    timeoutClaimedForPly = -1;
+    lastSeenChatCount = 0;
+    chatInitialized = false;
+    useOnlineStore.setState({
+      moveHistory: [],
+      finishedSnapshot: null,
+      rematchCountdownSec: 0,
+      roomCleanedUp: false,
+      rematchBusy: false,
+      peerDisconnected: false,
+      peerDisconnectReason: null,
+      chatMessages: [],
+      unreadChatCount: 0,
+    });
+    showWarningAlert(
+      'info',
+      `Ván ${incomingRound} bắt đầu!`,
+      `Hai bên đã đổi màu quân (${myColor === 'w' ? 'bạn cầm Quân Đỏ đi trước' : 'bạn cầm Quân Đen'}).`,
+    );
+  }
+
   const phase: OnlinePhase = match.result.status === 'playing' ? 'playing' : 'finished';
   const room = s.room;
   const tc = room?.timeControl ?? ONLINE_TIME_PRESETS['15m_0s'].timeControl;
@@ -799,23 +904,47 @@ function handleMatchSnapshot(match: MatchDoc | null): void {
   );
 
   const prevResult = s.match?.result.status;
+  const updatedRoom: RoomDoc | null = room
+    ? {
+        ...room,
+        status: phase === 'finished' ? 'finished' : isRematchReset ? 'playing' : room.status,
+        round: incomingRound,
+        ...(isRematchReset ? { rematchRequestedBy: null, rematchExpiresAt: null } : {}),
+      }
+    : null;
+
+  const expiresAt =
+    typeof updatedRoom?.rematchExpiresAt === 'number'
+      ? updatedRoom.rematchExpiresAt
+      : match.updatedAt + REMATCH_TIMEOUT_MS;
+
   useOnlineStore.setState({
     match,
     myColor,
     phase,
     clockSnapshot,
     connectionLost: false,
-    room: room ? { ...room, status: phase === 'finished' ? 'finished' : room.status } : null,
+    room: updatedRoom,
+    ...(phase === 'finished' && updatedRoom
+      ? {
+          finishedSnapshot: { match, room: updatedRoom, myColor },
+          roomCleanedUp: false,
+        }
+      : {}),
   });
 
   maybeLoadOpponentName(match, s.uid);
 
-  if (localPly < 0 || match.ply > localPly + 1 || match.ply < localPly) {
+  if (isRematchReset || localPly < 0 || match.ply > localPly + 1 || match.ply < localPly) {
     hardSyncFromMatch(match);
   } else if (match.ply === localPly + 1) {
     applyIncrementalMatchUpdate(match);
   } else {
     updateRendererLock();
+  }
+
+  if (phase === 'finished') {
+    startRematchCountdown(expiresAt);
   }
 
   if (prevResult === 'playing' && phase === 'finished') {
@@ -907,6 +1036,10 @@ function ensureRoomSubscription(roomId: string): void {
       if (!s.active || !s.uid) return;
 
       if (!room) {
+        if (s.phase === 'finished') {
+          markRoomCleanedUpLocally();
+          return;
+        }
         const isHost = s.room?.hostUid === s.uid;
         exitRoomToMenu(
           isHost ? 'Phòng đấu đã được đóng.' : 'Chủ phòng đã rời phòng — phòng đã đóng',
@@ -928,7 +1061,17 @@ function ensureRoomSubscription(roomId: string): void {
         }
       }
 
-      useOnlineStore.setState({ room, connectionLost: false });
+      useOnlineStore.setState({
+        room,
+        connectionLost: false,
+        ...(s.phase === 'finished' && s.finishedSnapshot
+          ? { finishedSnapshot: { ...s.finishedSnapshot, room } }
+          : {}),
+      });
+
+      if (room.status === 'finished' && typeof room.rematchExpiresAt === 'number') {
+        startRematchCountdown(room.rematchExpiresAt);
+      }
 
       if (room.status === 'playing' || room.status === 'finished') {
         ensureMatchSubscription(roomId);
@@ -1013,6 +1156,10 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => ({
   confirmResignOpen: false,
   confirmKickOpen: false,
   clockSnapshot: EMPTY_CLOCK,
+  finishedSnapshot: null,
+  rematchCountdownSec: 0,
+  roomCleanedUp: false,
+  rematchBusy: false,
 
   bootstrapFromUrlOrSession() {
     if (bootstrapStarted || typeof window === 'undefined') return;
@@ -1273,18 +1420,19 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => ({
   },
 
   async leaveMatch(opts) {
-    const { roomId, uid, room } = get();
+    const { roomId, uid, room, phase } = get();
     clearAllSubscriptions();
     stopClockTicker();
     stopPresenceLifecycle();
+    stopRematchCountdown();
     saveSessionRoomId(null);
     clearRoomQueryParam();
     resetLocalBoardState();
 
     if (roomId && uid && room) {
       const isHost = room.hostUid === uid;
-      if (opts?.cleanup) {
-        await cleanupRoom(roomId, uid);
+      if (opts?.cleanup || phase === 'finished') {
+        await cleanupFinishedRoomData(roomId);
       } else if (isHost) {
         await leaveRoomAsHost(roomId);
       } else {
@@ -1313,6 +1461,10 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => ({
         confirmResignOpen: false,
         confirmKickOpen: false,
         loading: false,
+        finishedSnapshot: null,
+        rematchCountdownSec: 0,
+        roomCleanedUp: false,
+        rematchBusy: false,
       });
     } else {
       exitRoomToMenu();
@@ -1595,6 +1747,55 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => ({
     } catch (err) {
       set({ errorMessage: formatOnlineError(err) });
     }
+  },
+
+  async requestRematchAction() {
+    const { roomId, uid, roomCleanedUp } = get();
+    if (!roomId || !uid || roomCleanedUp) return;
+    set({ rematchBusy: true });
+    try {
+      await requestRematch(roomId, uid);
+      set({ rematchBusy: false });
+    } catch (err) {
+      set({ rematchBusy: false });
+      markRoomCleanedUpLocally();
+      showWarningAlert('info', 'Không thể tái đấu', formatOnlineError(err));
+    }
+  },
+
+  async cancelRematchAction() {
+    const { roomId, uid, roomCleanedUp } = get();
+    if (!roomId || !uid || roomCleanedUp) return;
+    set({ rematchBusy: true });
+    try {
+      await cancelRematchRequest(roomId, uid);
+    } catch {
+      // Ignore if room already cleaned
+    } finally {
+      set({ rematchBusy: false });
+    }
+  },
+
+  async acceptRematchAction() {
+    const { roomId, uid, roomCleanedUp } = get();
+    if (!roomId || !uid || roomCleanedUp) return;
+    set({ rematchBusy: true });
+    try {
+      const nextMatch = await acceptRematch(roomId, uid);
+      set({ rematchBusy: false });
+      handleMatchSnapshot(nextMatch);
+    } catch (err) {
+      set({ rematchBusy: false });
+      markRoomCleanedUpLocally();
+      showWarningAlert('info', 'Không thể bắt đầu ván mới', formatOnlineError(err));
+    }
+  },
+
+  async declineRematchAction() {
+    const { roomId, roomCleanedUp } = get();
+    if (!roomId || roomCleanedUp) return;
+    markRoomCleanedUpLocally();
+    await cleanupFinishedRoomData(roomId);
   },
 }));
 
