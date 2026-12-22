@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { getPlayerEmblemUrl, preloadPieceArtAssets } from '../assets/game/pieceArtCatalog';
 import { DIFFICULTY_LEVELS } from '../config/aiLevels';
 import { formatScoreLabel } from '../engine/types';
@@ -36,6 +37,27 @@ import { SceneryBackdrop } from './SceneryBackdrop';
 
 type MobileDrawer = 'none' | 'history' | 'more';
 
+const MOBILE_DRAWER_QUERY =
+  '(max-width: 900px), ((max-width: 1080px) and (orientation: portrait)), ((max-height: 520px) and (orientation: landscape))';
+
+function useMobileDrawerMode(): boolean {
+  const [isMobile, setIsMobile] = useState(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+    return window.matchMedia(MOBILE_DRAWER_QUERY).matches;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia(MOBILE_DRAWER_QUERY);
+    const update = () => setIsMobile(mq.matches);
+    update();
+    mq.addEventListener('change', update);
+    return () => mq.removeEventListener('change', update);
+  }, []);
+
+  return isMobile;
+}
+
 function useCompactTrayMode(): boolean {
   const [compact, setCompact] = useState(() => {
     if (typeof window === 'undefined') return false;
@@ -56,6 +78,7 @@ function useCompactTrayMode(): boolean {
 export function GameScreen() {
   const boardHostRef = useRef<HTMLDivElement | null>(null);
   const [drawer, setDrawer] = useState<MobileDrawer>('none');
+  const isMobileDrawer = useMobileDrawerMode();
   const compactTray = useCompactTrayMode();
 
   const mode = useGameStore((s) => s.mode);
@@ -135,6 +158,167 @@ export function GameScreen() {
     : null;
 
   const closeDrawer = () => setDrawer('none');
+
+  useEffect(() => {
+    if (!isMobileDrawer && drawer !== 'none') {
+      setDrawer('none');
+    }
+  }, [isMobileDrawer, drawer]);
+
+  useEffect(() => {
+    if (drawer === 'none') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDrawer('none');
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [drawer]);
+
+  const renderMoreSheetContent = () => (
+    <>
+      <div className={styles.sheetHeader}>
+        <span>Tùy chọn trận đấu</span>
+        <button
+          type="button"
+          className={styles.sheetClose}
+          onClick={closeDrawer}
+          aria-label="Đóng tùy chọn"
+        >
+          <IconClose size={16} />
+        </button>
+      </div>
+
+      <div className={styles.secondaryActions}>
+        <button
+          type="button"
+          className={`${btn.btn} ${btn.secondary} ${styles.actionBtn}`}
+          onClick={() => {
+            closeDrawer();
+            offerDraw();
+          }}
+          disabled={status.over || paused || aiThinking || isAnimating}
+          data-testid="draw-btn"
+        >
+          <IconHandshake size={15} />
+          <span>Cầu hòa</span>
+        </button>
+
+        <button
+          type="button"
+          className={`${btn.btn} ${btn.secondary} ${styles.actionBtn}`}
+          onClick={() => {
+            closeDrawer();
+            if (status.over || moveHistory.length === 0) {
+              restartMatch();
+            } else {
+              setConfirmModal('restart');
+            }
+          }}
+          data-testid="restart-btn"
+        >
+          <IconRestart size={15} />
+          <span>Chơi lại</span>
+        </button>
+
+        <button
+          type="button"
+          className={`${btn.btn} ${btn.dangerSoft} ${styles.actionBtn} ${styles.resignSpan}`}
+          onClick={() => {
+            closeDrawer();
+            setConfirmModal('resign');
+          }}
+          disabled={status.over}
+          data-testid="resign-btn"
+        >
+          <IconFlag size={15} />
+          <span>Đầu hàng</span>
+        </button>
+      </div>
+
+      <div className={styles.utilityRow}>
+        <button
+          type="button"
+          className={`${btn.btn} ${btn.sm} ${btn.secondary} ${styles.utilBtn}`}
+          onClick={toggleSound}
+          data-testid="sound-toggle-btn"
+        >
+          {settings.soundEnabled ? <IconVolumeOn size={14} /> : <IconVolumeOff size={14} />}
+          <span>{settings.soundEnabled ? 'Âm thanh: Bật' : 'Âm thanh: Tắt'}</span>
+        </button>
+        <button
+          type="button"
+          className={`${btn.btn} ${btn.sm} ${btn.secondary} ${styles.utilBtn}`}
+          onClick={toggleCameraAngle}
+          data-testid="camera-toggle-btn"
+        >
+          <IconCamera size={14} />
+          <span>{settings.cameraAngle === 'classic-3d' ? 'Góc nhìn: 2.5D' : 'Góc nhìn: Phẳng'}</span>
+        </button>
+        <button
+          type="button"
+          className={`${btn.btn} ${btn.sm} ${btn.secondary} ${styles.utilBtn}`}
+          onClick={() => {
+            closeDrawer();
+            setSettingsOpen(true);
+          }}
+          data-testid="game-settings-btn"
+        >
+          <IconSettings size={14} />
+          <span>Cài đặt</span>
+        </button>
+        <button
+          type="button"
+          className={`${btn.btn} ${btn.sm} ${btn.secondary} ${styles.utilBtn}`}
+          onClick={() => {
+            closeDrawer();
+            setRulesOpen(true);
+          }}
+          data-testid="game-rules-btn"
+        >
+          <IconBook size={14} />
+          <span>Luật chơi</span>
+        </button>
+      </div>
+
+      <button
+        type="button"
+        className={`${btn.btn} ${btn.secondary} ${styles.mobileBackBtn}`}
+        onClick={() => {
+          closeDrawer();
+          if (status.over || moveHistory.length === 0) {
+            returnToMenu();
+          } else {
+            setConfirmModal('menu');
+          }
+        }}
+      >
+        <IconArrowLeft size={15} />
+        <span>Về màn hình chọn chế độ</span>
+      </button>
+    </>
+  );
+
+  const mobilePortalOverlay =
+    isMobileDrawer && drawer !== 'none' && typeof document !== 'undefined'
+      ? createPortal(
+          <>
+            <div
+              className={styles.portalBackdrop}
+              onClick={closeDrawer}
+              aria-hidden="true"
+              data-testid="mobile-drawer-backdrop"
+            />
+            {drawer === 'history' ? (
+              <div className={styles.portalHistorySheet}>
+                <MoveHistory moves={moveHistory} onCloseMobile={closeDrawer} />
+              </div>
+            ) : (
+              <div className={styles.portalSheet}>{renderMoreSheetContent()}</div>
+            )}
+          </>,
+          document.body,
+        )
+      : null;
 
   return (
     <div className={styles.pageRoot}>
@@ -346,16 +530,6 @@ export function GameScreen() {
           </div>
         </footer>
 
-        {/* Backdrop for compact tablet/mobile slide-up drawers */}
-        {drawer !== 'none' ? (
-          <div
-            className={styles.drawerBackdrop}
-            onClick={closeDrawer}
-            aria-hidden="true"
-            data-testid="mobile-drawer-backdrop"
-          />
-        ) : null}
-
         {/* Unified Controls Console */}
         <aside className={styles.sidebar}>
           <div className={styles.sideHeader}>
@@ -386,139 +560,14 @@ export function GameScreen() {
           </div>
 
           <div className={styles.sideBody}>
-            <div
-              className={`${styles.historySection} ${
-                drawer === 'history' ? styles.sheetOpen : ''
-              }`}
-            >
-              <MoveHistory moves={moveHistory} onCloseMobile={closeDrawer} />
-            </div>
-
-            <div
-              className={`${styles.secondarySheet} ${
-                drawer === 'more' ? styles.sheetOpen : ''
-              }`}
-            >
-              <div className={styles.sheetHeader}>
-                <span>Tùy chọn trận đấu</span>
-                <button
-                  type="button"
-                  className={styles.sheetClose}
-                  onClick={closeDrawer}
-                  aria-label="Đóng tùy chọn"
-                >
-                  <IconClose size={16} />
-                </button>
-              </div>
-
-              <div className={styles.secondaryActions}>
-                <button
-                  type="button"
-                  className={`${btn.btn} ${btn.secondary} ${styles.actionBtn}`}
-                  onClick={() => {
-                    closeDrawer();
-                    offerDraw();
-                  }}
-                  disabled={status.over || paused || aiThinking || isAnimating}
-                  data-testid="draw-btn"
-                >
-                  <IconHandshake size={15} />
-                  <span>Cầu hòa</span>
-                </button>
-
-                <button
-                  type="button"
-                  className={`${btn.btn} ${btn.secondary} ${styles.actionBtn}`}
-                  onClick={() => {
-                    closeDrawer();
-                    if (status.over || moveHistory.length === 0) {
-                      restartMatch();
-                    } else {
-                      setConfirmModal('restart');
-                    }
-                  }}
-                  data-testid="restart-btn"
-                >
-                  <IconRestart size={15} />
-                  <span>Chơi lại</span>
-                </button>
-
-                <button
-                  type="button"
-                  className={`${btn.btn} ${btn.dangerSoft} ${styles.actionBtn} ${styles.resignSpan}`}
-                  onClick={() => {
-                    closeDrawer();
-                    setConfirmModal('resign');
-                  }}
-                  disabled={status.over}
-                  data-testid="resign-btn"
-                >
-                  <IconFlag size={15} />
-                  <span>Đầu hàng</span>
-                </button>
-              </div>
-
-              <div className={styles.utilityRow}>
-                <button
-                  type="button"
-                  className={`${btn.btn} ${btn.sm} ${btn.secondary} ${styles.utilBtn}`}
-                  onClick={toggleSound}
-                  data-testid="sound-toggle-btn"
-                >
-                  {settings.soundEnabled ? <IconVolumeOn size={14} /> : <IconVolumeOff size={14} />}
-                  <span>{settings.soundEnabled ? 'Âm thanh: Bật' : 'Âm thanh: Tắt'}</span>
-                </button>
-                <button
-                  type="button"
-                  className={`${btn.btn} ${btn.sm} ${btn.secondary} ${styles.utilBtn}`}
-                  onClick={toggleCameraAngle}
-                  data-testid="camera-toggle-btn"
-                >
-                  <IconCamera size={14} />
-                  <span>{settings.cameraAngle === 'classic-3d' ? 'Góc nhìn: 2.5D' : 'Góc nhìn: Phẳng'}</span>
-                </button>
-                <button
-                  type="button"
-                  className={`${btn.btn} ${btn.sm} ${btn.secondary} ${styles.utilBtn}`}
-                  onClick={() => {
-                    closeDrawer();
-                    setSettingsOpen(true);
-                  }}
-                  data-testid="game-settings-btn"
-                >
-                  <IconSettings size={14} />
-                  <span>Cài đặt</span>
-                </button>
-                <button
-                  type="button"
-                  className={`${btn.btn} ${btn.sm} ${btn.secondary} ${styles.utilBtn}`}
-                  onClick={() => {
-                    closeDrawer();
-                    setRulesOpen(true);
-                  }}
-                  data-testid="game-rules-btn"
-                >
-                  <IconBook size={14} />
-                  <span>Luật chơi</span>
-                </button>
-              </div>
-
-              <button
-                type="button"
-                className={`${btn.btn} ${btn.secondary} ${styles.mobileBackBtn}`}
-                onClick={() => {
-                  closeDrawer();
-                  if (status.over || moveHistory.length === 0) {
-                    returnToMenu();
-                  } else {
-                    setConfirmModal('menu');
-                  }
-                }}
-              >
-                <IconArrowLeft size={15} />
-                <span>Về màn hình chọn chế độ</span>
-              </button>
-            </div>
+            {!isMobileDrawer ? (
+              <>
+                <div className={styles.historySection}>
+                  <MoveHistory moves={moveHistory} onCloseMobile={closeDrawer} />
+                </div>
+                <div className={styles.secondarySheet}>{renderMoreSheetContent()}</div>
+              </>
+            ) : null}
 
             <div className={styles.primaryDock}>
               <button
@@ -582,6 +631,9 @@ export function GameScreen() {
           </div>
         </aside>
       </div>
+
+      {/* Mobile sheets & backdrop portaled to document.body */}
+      {mobilePortalOverlay}
 
       {/* Unclipped fullscreen screen-space transfer overlay for Capture-to-Tray */}
       <CaptureFlightOverlay />

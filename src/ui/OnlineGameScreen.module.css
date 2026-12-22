@@ -161,9 +161,15 @@
 }
 
 .desktopOnlyTab {
-  display: block;
+  display: flex;
+  flex-direction: column;
   flex: 1;
   min-height: 0;
+  overflow: hidden;
+}
+
+.onlinePrimaryDock {
+  display: none;
 }
 
 .chatSection {
@@ -181,7 +187,7 @@
   align-items: center;
   justify-content: center;
   padding: 1rem;
-  background: rgba(10, 8, 5, 0.3);
+  background: transparent;
 }
 
 .modalCard {
@@ -261,11 +267,70 @@
   display: block;
 }
 
-@media (max-width: 1179px) {
+.portalBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  background: transparent;
+}
+
+.portalSheet,
+.portalHistorySheet,
+.portalChatSheet {
+  position: fixed;
+  left: 0.55rem;
+  right: 0.55rem;
+  bottom: calc(4.2rem + env(safe-area-inset-bottom));
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  background: rgba(28, 19, 12, 0.97);
+  border: 1px solid var(--bronze-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-modal);
+  color: var(--text-on-dark);
+}
+
+.portalSheet {
+  max-height: min(62dvh, calc(100dvh - 5.5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+  padding: 0.8rem;
+  overflow-y: auto;
+}
+
+.portalHistorySheet {
+  max-height: min(62dvh, calc(100dvh - 5.5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+  padding: 0;
+  border: none;
+  background: transparent;
+  overflow: hidden;
+}
+
+.portalChatSheet {
+  height: min(58dvh, calc(100dvh - 5.5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+  max-height: calc(100dvh - 5.5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  padding: 0;
+  border: none;
+  background: transparent;
+  overflow: hidden;
+}
+
+@media (max-width: 900px), (max-width: 1080px) and (orientation: portrait) {
   .kickQuickBtn,
   .desktopTabBar,
   .desktopOnlyTab {
     display: none;
+  }
+
+  .onlinePrimaryDock {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 0.35rem;
+  }
+
+  .onlinePrimaryDock > * {
+    grid-column: auto !important;
+    min-height: 44px;
   }
 
   .chatSection {
@@ -278,8 +343,9 @@
     left: 0.55rem;
     right: 0.55rem;
     bottom: calc(4.2rem + env(safe-area-inset-bottom));
-    height: min(58dvh, 420px);
-    z-index: 35;
+    height: min(58dvh, calc(100dvh - 5.5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+    max-height: calc(100dvh - 5.5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    z-index: 40;
     flex-direction: column;
     border-radius: var(--radius-lg);
     box-shadow: var(--shadow-modal);
@@ -294,6 +360,28 @@
     display: none;
   }
 
+  .onlinePrimaryDock {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 0.28rem;
+  }
+
+  .onlinePrimaryDock > * {
+    grid-column: auto !important;
+  }
+
+  .portalSheet,
+  .portalHistorySheet,
+  .portalChatSheet {
+    top: 0.5rem;
+    right: 0.5rem;
+    bottom: 0.5rem;
+    left: auto;
+    width: min(360px, 85vw);
+    height: auto;
+    max-height: none;
+  }
+
   .chatSection {
     display: none;
   }
@@ -306,7 +394,7 @@
     bottom: 0.5rem;
     left: auto;
     width: min(360px, 85vw);
-    z-index: 35;
+    z-index: 40;
     flex-direction: column;
     border-radius: var(--radius-lg);
     box-shadow: var(--shadow-modal);

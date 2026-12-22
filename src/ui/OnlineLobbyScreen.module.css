@@ -381,6 +381,12 @@
   justify-content: center;
 }
 
+@media (max-width: 900px), (pointer: coarse) {
+  .input {
+    font-size: 16px;
+  }
+}
+
 @media (max-width: 640px) {
   .screen {
     align-items: flex-start;

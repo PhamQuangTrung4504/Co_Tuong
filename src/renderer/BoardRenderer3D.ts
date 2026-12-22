@@ -1239,6 +1239,15 @@ export class BoardRenderer3D {
       }
     }
 
+    if (e.pointerType === 'touch') {
+      if (this.hoveredPieceId) {
+        this.hoveredPieceId = null;
+        this.callbacks.onPieceHover?.(null);
+        this.rebuildSelectionAndMarkers();
+      }
+      return;
+    }
+
     if (!pt) {
       if (this.hoveredPieceId) {
         this.hoveredPieceId = null;

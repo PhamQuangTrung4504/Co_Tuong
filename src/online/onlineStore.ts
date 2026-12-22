@@ -1,6 +1,7 @@
 import type { Unsubscribe } from 'firebase/firestore';
 import { create } from 'zustand';
 import { SoundManager } from '../audio/SoundManager';
+import type { UserSettings } from '../persistence/settingsStore';
 import type { BoardRenderer3D, RenderPieceItem } from '../renderer/BoardRenderer3D';
 import {
   oppositeColor,
@@ -159,6 +160,7 @@ interface OnlineStoreState {
   sendChat: (text: string) => Promise<void>;
 
   attachRenderer: (renderer: BoardRenderer3D | null) => void;
+  syncRendererSettings: (settings: UserSettings) => void;
   handleSquareSelect: (sq: Square) => boolean;
   handleMoveAttempt: (move: Move) => void;
   handlePieceHover: (info: { square: Square; clientX: number; clientY: number } | null) => void;
@@ -200,6 +202,7 @@ let captureFlightCounter = 0;
 let bootstrapStarted = false;
 let opponentNameFetchedForUid: string | null = null;
 let lastSeenChatCount = 0;
+let chatInitialized = false;
 
 function syncSoundEnabled(): void {
   soundManager.setEnabled(useGameStore.getState().settings.soundEnabled);
@@ -261,6 +264,7 @@ function clearMatchAndChatSubscriptions(): void {
   }
   chatSubId = null;
   lastSeenChatCount = 0;
+  chatInitialized = false;
 }
 
 function clearAllSubscriptions(): void {
@@ -830,6 +834,7 @@ function ensureChatSubscription(roomId: string): void {
   }
   chatSubId = roomId;
   lastSeenChatCount = 0;
+  chatInitialized = false;
 
   chatUnsub = subscribeChat(
     roomId,
@@ -837,9 +842,18 @@ function ensureChatSubscription(roomId: string): void {
       const s = useOnlineStore.getState();
       if (!s.active) return;
       const msgs = Array.isArray(chat?.messages) ? chat.messages : [];
+      if (!chatInitialized) {
+        chatInitialized = true;
+        lastSeenChatCount = msgs.length;
+        useOnlineStore.setState({
+          chatMessages: msgs,
+          unreadChatCount: s.chatOpen ? 0 : s.unreadChatCount,
+        });
+        return;
+      }
       const added = Math.max(0, msgs.length - lastSeenChatCount);
       let newFromOpponent = 0;
-      if (added > 0 && lastSeenChatCount > 0 && s.uid) {
+      if (added > 0 && s.uid) {
         for (const m of msgs.slice(-added)) {
           if (m.senderUid !== s.uid) newFromOpponent++;
         }
@@ -1372,6 +1386,13 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => ({
       syncCheckMarkers();
     }
     updateRendererLock();
+  },
+
+  syncRendererSettings(settings) {
+    soundManager.setEnabled(settings.soundEnabled);
+    rendererRef?.setCameraAngle(settings.cameraAngle);
+    rendererRef?.setQuality(settings.graphicsQuality);
+    rendererRef?.setReducedMotion(settings.reducedMotion);
   },
 
   handleSquareSelect(sq) {

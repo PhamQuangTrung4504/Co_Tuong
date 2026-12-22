@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { getPlayerEmblemUrl, preloadPieceArtAssets } from '../assets/game/pieceArtCatalog';
 import { getOnlineResultSummary, useOnlineStore } from '../online/onlineStore';
 import {
@@ -44,6 +45,27 @@ import { SceneryBackdrop } from './SceneryBackdrop';
 type MobileDrawer = 'none' | 'history' | 'chat' | 'more';
 type DesktopSideTab = 'history' | 'chat';
 
+const MOBILE_DRAWER_QUERY =
+  '(max-width: 900px), ((max-width: 1080px) and (orientation: portrait)), ((max-height: 520px) and (orientation: landscape))';
+
+function useMobileDrawerMode(): boolean {
+  const [isMobile, setIsMobile] = useState(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+    return window.matchMedia(MOBILE_DRAWER_QUERY).matches;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia(MOBILE_DRAWER_QUERY);
+    const update = () => setIsMobile(mq.matches);
+    update();
+    mq.addEventListener('change', update);
+    return () => mq.removeEventListener('change', update);
+  }, []);
+
+  return isMobile;
+}
+
 function useCompactTrayMode(): boolean {
   const [compact, setCompact] = useState(() => {
     if (typeof window === 'undefined') return false;
@@ -66,6 +88,7 @@ export function OnlineGameScreen() {
   const [drawer, setDrawer] = useState<MobileDrawer>('none');
   const [desktopTab, setDesktopTab] = useState<DesktopSideTab>('history');
   const [copiedLink, setCopiedLink] = useState(false);
+  const isMobileDrawer = useMobileDrawerMode();
   const compactTray = useCompactTrayMode();
 
   const settings = useGameStore((s) => s.settings);
@@ -103,6 +126,7 @@ export function OnlineGameScreen() {
   const peerDisconnectReason = useOnlineStore((s) => s.peerDisconnectReason);
 
   const attachRenderer = useOnlineStore((s) => s.attachRenderer);
+  const syncRendererSettings = useOnlineStore((s) => s.syncRendererSettings);
   const handleSquareSelect = useOnlineStore((s) => s.handleSquareSelect);
   const handleMoveAttempt = useOnlineStore((s) => s.handleMoveAttempt);
   const handlePieceHover = useOnlineStore((s) => s.handlePieceHover);
@@ -142,11 +166,50 @@ export function OnlineGameScreen() {
     handlePieceHover,
   ]);
 
+  // Immediately propagate Settings modal / Camera toggle changes into Online BoardRenderer3D
+  useEffect(() => {
+    syncRendererSettings(settings);
+  }, [
+    syncRendererSettings,
+    settings,
+    settings.cameraAngle,
+    settings.graphicsQuality,
+    settings.reducedMotion,
+    settings.soundEnabled,
+  ]);
+
   // Synchronize chat-open state to reset unread counter whenever chat is visible
   useEffect(() => {
-    const isVisible = compactTray ? drawer === 'chat' : desktopTab === 'chat';
+    const isVisible = isMobileDrawer ? drawer === 'chat' : desktopTab === 'chat';
     setChatOpen(isVisible);
-  }, [compactTray, drawer, desktopTab, setChatOpen]);
+  }, [isMobileDrawer, drawer, desktopTab, setChatOpen]);
+
+  // Reset mobile drawer when viewport widens back to desktop / tablet landscape
+  useEffect(() => {
+    if (!isMobileDrawer && drawer !== 'none') {
+      setDrawer('none');
+    }
+  }, [isMobileDrawer, drawer]);
+
+  // Allow Escape key to dismiss active drawer or confirmation modals
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (confirmKickOpen) {
+        setConfirmKickOpen(false);
+      } else if (confirmResignOpen) {
+        setConfirmResignOpen(false);
+      } else if (drawer !== 'none') {
+        setDrawer('none');
+      } else if (useGameStore.getState().rulesOpen) {
+        setRulesOpen(false);
+      } else if (useGameStore.getState().settingsOpen) {
+        setSettingsOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [confirmKickOpen, confirmResignOpen, drawer, setConfirmKickOpen, setConfirmResignOpen, setRulesOpen, setSettingsOpen]);
 
   const effectiveMyColor = myColor ?? 'w';
   const opponentColor = oppositeColor(effectiveMyColor);
@@ -176,18 +239,192 @@ export function OnlineGameScreen() {
 
   const handleCopyInvite = async () => {
     if (!roomId) return;
+    const url = buildInviteUrl(roomId);
+    let copied = false;
     try {
-      await navigator.clipboard.writeText(buildInviteUrl(roomId));
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+    if (!copied && typeof document !== 'undefined') {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = url;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        copied = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {
+        copied = false;
+      }
+    }
+    if (copied) {
       setCopiedLink(true);
       setTimeout(() => setCopiedLink(false), 1800);
-    } catch {
-      // Clipboard blocked; ignore
     }
   };
 
   const resultSummary =
     match && match.result.status !== 'playing'
       ? getOnlineResultSummary(match, myColor)
+      : null;
+
+  const renderMoreOptionsContent = () => (
+    <>
+      <div className={styles.sheetHeader}>
+        <span>Tùy chọn Online</span>
+        <button
+          type="button"
+          className={styles.sheetClose}
+          onClick={closeDrawer}
+          aria-label="Đóng tùy chọn"
+        >
+          <IconClose size={16} />
+        </button>
+      </div>
+
+      <div className={styles.secondaryActions}>
+        <button
+          type="button"
+          className={`${btn.btn} ${btn.secondary} ${styles.actionBtn}`}
+          onClick={() => {
+            closeDrawer();
+            void sendDrawOffer();
+          }}
+          disabled={!isPlaying || myDrawOfferSent || incomingDrawOffer}
+          data-testid="online-draw-btn"
+        >
+          <IconHandshake size={15} />
+          <span>{myDrawOfferSent ? 'Đã xin hòa' : 'Xin hòa'}</span>
+        </button>
+
+        <button
+          type="button"
+          className={`${btn.btn} ${btn.dangerSoft} ${styles.actionBtn}`}
+          onClick={() => openModalExclusive(() => setConfirmResignOpen(true))}
+          disabled={!isPlaying}
+          data-testid="online-resign-btn"
+        >
+          <IconFlag size={15} />
+          <span>Đầu hàng</span>
+        </button>
+
+        {isHost && room?.guestUid ? (
+          <button
+            type="button"
+            className={`${btn.btn} ${btn.dangerSoft} ${styles.actionBtn} ${styles.resignSpan}`}
+            onClick={() => openModalExclusive(() => setConfirmKickOpen(true))}
+            data-testid="online-kick-btn"
+          >
+            <IconUserX size={15} />
+            <span>Đá khỏi phòng</span>
+          </button>
+        ) : null}
+      </div>
+
+      <div className={styles.utilityRow}>
+        <button
+          type="button"
+          className={`${btn.btn} ${btn.sm} ${btn.secondary} ${styles.utilBtn}`}
+          onClick={toggleSound}
+          data-testid="online-sound-toggle-btn"
+        >
+          {settings.soundEnabled ? <IconVolumeOn size={14} /> : <IconVolumeOff size={14} />}
+          <span>{settings.soundEnabled ? 'Âm thanh: Bật' : 'Âm thanh: Tắt'}</span>
+        </button>
+        <button
+          type="button"
+          className={`${btn.btn} ${btn.sm} ${btn.secondary} ${styles.utilBtn}`}
+          onClick={toggleCameraAngle}
+          data-testid="online-camera-toggle-btn"
+        >
+          <IconCamera size={14} />
+          <span>{settings.cameraAngle === 'classic-3d' ? 'Góc nhìn: 2.5D' : 'Góc nhìn: Phẳng'}</span>
+        </button>
+        <button
+          type="button"
+          className={`${btn.btn} ${btn.sm} ${btn.secondary} ${styles.utilBtn}`}
+          onClick={() => openModalExclusive(() => setSettingsOpen(true))}
+          data-testid="online-settings-btn"
+        >
+          <IconSettings size={14} />
+          <span>Cài đặt</span>
+        </button>
+        <button
+          type="button"
+          className={`${btn.btn} ${btn.sm} ${btn.secondary} ${styles.utilBtn}`}
+          onClick={() => openModalExclusive(() => setRulesOpen(true))}
+          data-testid="online-rules-btn"
+        >
+          <IconBook size={14} />
+          <span>Luật chơi</span>
+        </button>
+        {isMobileDrawer && roomId ? (
+          <button
+            type="button"
+            className={`${btn.btn} ${btn.sm} ${btn.secondary} ${styles.utilBtn}`}
+            onClick={() => void handleCopyInvite()}
+            data-testid="online-mobile-copy-invite-btn"
+          >
+            {copiedLink ? <IconCheck size={14} /> : <IconLink size={14} />}
+            <span>{copiedLink ? 'Đã sao chép' : 'Link mời'}</span>
+          </button>
+        ) : null}
+        <button
+          type="button"
+          className={`${btn.btn} ${btn.sm} ${btn.secondary} ${styles.utilBtn}`}
+          onClick={() => {
+            closeDrawer();
+            void leaveMatch({ cleanup: !isPlaying });
+          }}
+          data-testid="online-leave-btn"
+        >
+          <IconArrowLeft size={14} />
+          <span>Rời phòng</span>
+        </button>
+      </div>
+    </>
+  );
+
+  const mobilePortalOverlay =
+    isMobileDrawer && drawer !== 'none' && typeof document !== 'undefined'
+      ? createPortal(
+          <>
+            <div
+              className={onlineStyles.portalBackdrop}
+              onClick={closeDrawer}
+              aria-hidden="true"
+              data-testid="online-drawer-backdrop"
+            />
+            {drawer === 'history' ? (
+              <div className={onlineStyles.portalHistorySheet} data-testid="online-history-sheet">
+                <MoveHistory moves={moveHistory} onCloseMobile={closeDrawer} />
+              </div>
+            ) : drawer === 'chat' ? (
+              <div className={onlineStyles.portalChatSheet} data-testid="online-chat-sheet">
+                <OnlineChatPanel
+                  messages={chatMessages}
+                  myUid={uid}
+                  lastSentAt={lastChatSentAt}
+                  onSend={(text) => void sendChat(text)}
+                  onCloseMobile={closeDrawer}
+                />
+              </div>
+            ) : (
+              <div className={onlineStyles.portalSheet} data-testid="online-more-sheet">
+                {renderMoreOptionsContent()}
+              </div>
+            )}
+          </>,
+          document.body,
+        )
       : null;
 
   return (
@@ -425,14 +662,6 @@ export function OnlineGameScreen() {
           </div>
         </footer>
 
-        {drawer !== 'none' ? (
-          <div
-            className={styles.drawerBackdrop}
-            onClick={closeDrawer}
-            aria-hidden="true"
-          />
-        ) : null}
-
         {/* Sidebar Controls Console */}
         <aside className={styles.sidebar}>
           <div className={styles.sideHeader}>
@@ -452,193 +681,69 @@ export function OnlineGameScreen() {
           </div>
 
           <div className={styles.sideBody}>
-            <div className={onlineStyles.desktopTabBar}>
-              <div className={onlineStyles.sideTabRow} role="tablist" aria-label="Bảng bên phải">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={desktopTab === 'history'}
-                  className={`${onlineStyles.sideTabBtn} ${
-                    desktopTab === 'history' ? onlineStyles.sideTabActive : ''
-                  }`}
-                  onClick={() => setDesktopTab('history')}
-                >
-                  <IconList size={14} />
-                  <span>Lịch sử</span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={desktopTab === 'chat'}
-                  className={`${onlineStyles.sideTabBtn} ${
-                    desktopTab === 'chat' ? onlineStyles.sideTabActive : ''
-                  }`}
-                  onClick={() => setDesktopTab('chat')}
-                  data-testid="online-desktop-chat-tab"
-                >
-                  <IconMessageSquare size={14} />
-                  <span>Chat</span>
-                  {unreadChatCount > 0 && desktopTab !== 'chat' ? (
-                    <span className={onlineStyles.unreadBadge}>{unreadChatCount}</span>
-                  ) : null}
-                </button>
-              </div>
-            </div>
-
-            {!compactTray && desktopTab === 'history' ? (
-              <div className={onlineStyles.desktopOnlyTab}>
-                <MoveHistory moves={moveHistory} />
-              </div>
-            ) : null}
-
-            {!compactTray && desktopTab === 'chat' ? (
-              <div className={onlineStyles.desktopOnlyTab}>
-                <OnlineChatPanel
-                  messages={chatMessages}
-                  myUid={uid}
-                  lastSentAt={lastChatSentAt}
-                  onSend={(text) => void sendChat(text)}
-                />
-              </div>
-            ) : null}
-
-            {compactTray ? (
+            {!isMobileDrawer ? (
               <>
-                <div
-                  className={`${styles.historySection} ${
-                    drawer === 'history' ? styles.sheetOpen : ''
-                  }`}
-                >
-                  <MoveHistory moves={moveHistory} onCloseMobile={closeDrawer} />
+                <div className={onlineStyles.desktopTabBar}>
+                  <div className={onlineStyles.sideTabRow} role="tablist" aria-label="Bảng bên phải">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={desktopTab === 'history'}
+                      className={`${onlineStyles.sideTabBtn} ${
+                        desktopTab === 'history' ? onlineStyles.sideTabActive : ''
+                      }`}
+                      onClick={() => setDesktopTab('history')}
+                      data-testid="online-desktop-history-tab"
+                    >
+                      <IconList size={14} />
+                      <span>Lịch sử</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={desktopTab === 'chat'}
+                      className={`${onlineStyles.sideTabBtn} ${
+                        desktopTab === 'chat' ? onlineStyles.sideTabActive : ''
+                      }`}
+                      onClick={() => setDesktopTab('chat')}
+                      data-testid="online-desktop-chat-tab"
+                    >
+                      <IconMessageSquare size={14} />
+                      <span>Chat</span>
+                      {unreadChatCount > 0 && desktopTab !== 'chat' ? (
+                        <span className={onlineStyles.unreadBadge}>{unreadChatCount}</span>
+                      ) : null}
+                    </button>
+                  </div>
                 </div>
 
-                <div
-                  className={`${onlineStyles.chatSection} ${
-                    drawer === 'chat' ? onlineStyles.chatSheetOpen : ''
-                  }`}
-                >
-                  <OnlineChatPanel
-                    messages={chatMessages}
-                    myUid={uid}
-                    lastSentAt={lastChatSentAt}
-                    onSend={(text) => void sendChat(text)}
-                    onCloseMobile={closeDrawer}
-                  />
-                </div>
+                {desktopTab === 'history' ? (
+                  <div className={onlineStyles.desktopOnlyTab}>
+                    <MoveHistory moves={moveHistory} />
+                  </div>
+                ) : (
+                  <div className={onlineStyles.desktopOnlyTab}>
+                    <OnlineChatPanel
+                      messages={chatMessages}
+                      myUid={uid}
+                      lastSentAt={lastChatSentAt}
+                      onSend={(text) => void sendChat(text)}
+                    />
+                  </div>
+                )}
+
+                <div className={styles.secondarySheet}>{renderMoreOptionsContent()}</div>
               </>
             ) : null}
 
-            <div
-              className={`${styles.secondarySheet} ${
-                drawer === 'more' ? styles.sheetOpen : ''
-              }`}
-            >
-              <div className={styles.sheetHeader}>
-                <span>Tùy chọn Online</span>
-                <button
-                  type="button"
-                  className={styles.sheetClose}
-                  onClick={closeDrawer}
-                  aria-label="Đóng tùy chọn"
-                >
-                  <IconClose size={16} />
-                </button>
-              </div>
-
-              <div className={styles.secondaryActions}>
-                <button
-                  type="button"
-                  className={`${btn.btn} ${btn.secondary} ${styles.actionBtn}`}
-                  onClick={() => {
-                    closeDrawer();
-                    void sendDrawOffer();
-                  }}
-                  disabled={!isPlaying || myDrawOfferSent || incomingDrawOffer}
-                  data-testid="online-draw-btn"
-                >
-                  <IconHandshake size={15} />
-                  <span>{myDrawOfferSent ? 'Đã xin hòa' : 'Xin hòa'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  className={`${btn.btn} ${btn.dangerSoft} ${styles.actionBtn}`}
-                  onClick={() => openModalExclusive(() => setConfirmResignOpen(true))}
-                  disabled={!isPlaying}
-                  data-testid="online-resign-btn"
-                >
-                  <IconFlag size={15} />
-                  <span>Đầu hàng</span>
-                </button>
-
-                {isHost && room?.guestUid ? (
-                  <button
-                    type="button"
-                    className={`${btn.btn} ${btn.dangerSoft} ${styles.actionBtn} ${styles.resignSpan}`}
-                    onClick={() => openModalExclusive(() => setConfirmKickOpen(true))}
-                    data-testid="online-kick-btn"
-                  >
-                    <IconUserX size={15} />
-                    <span>Đá khỏi phòng</span>
-                  </button>
-                ) : null}
-              </div>
-
-              <div className={styles.utilityRow}>
-                <button
-                  type="button"
-                  className={`${btn.btn} ${btn.sm} ${btn.secondary} ${styles.utilBtn}`}
-                  onClick={toggleSound}
-                >
-                  {settings.soundEnabled ? <IconVolumeOn size={14} /> : <IconVolumeOff size={14} />}
-                  <span>{settings.soundEnabled ? 'Âm thanh: Bật' : 'Âm thanh: Tắt'}</span>
-                </button>
-                <button
-                  type="button"
-                  className={`${btn.btn} ${btn.sm} ${btn.secondary} ${styles.utilBtn}`}
-                  onClick={toggleCameraAngle}
-                >
-                  <IconCamera size={14} />
-                  <span>{settings.cameraAngle === 'classic-3d' ? 'Góc nhìn: 2.5D' : 'Góc nhìn: Phẳng'}</span>
-                </button>
-                <button
-                  type="button"
-                  className={`${btn.btn} ${btn.sm} ${btn.secondary} ${styles.utilBtn}`}
-                  onClick={() => openModalExclusive(() => setSettingsOpen(true))}
-                >
-                  <IconSettings size={14} />
-                  <span>Cài đặt</span>
-                </button>
-                <button
-                  type="button"
-                  className={`${btn.btn} ${btn.sm} ${btn.secondary} ${styles.utilBtn}`}
-                  onClick={() => openModalExclusive(() => setRulesOpen(true))}
-                >
-                  <IconBook size={14} />
-                  <span>Luật chơi</span>
-                </button>
-                <button
-                  type="button"
-                  className={`${btn.btn} ${btn.sm} ${btn.secondary} ${styles.utilBtn}`}
-                  onClick={() => {
-                    closeDrawer();
-                    void leaveMatch({ cleanup: !isPlaying });
-                  }}
-                  data-testid="online-leave-btn"
-                >
-                  <IconArrowLeft size={14} />
-                  <span>Rời phòng</span>
-                </button>
-              </div>
-            </div>
-
-            <div className={styles.primaryDock}>
+            <div className={`${styles.primaryDock} ${onlineStyles.onlinePrimaryDock}`}>
               <button
                 type="button"
                 className={`${btn.btn} ${btn.secondary} ${styles.actionBtn} ${styles.mobileOnlyBtn} ${
                   drawer === 'history' ? styles.mobileBtnActive : ''
                 }`}
                 onClick={() => setDrawer((d) => (d === 'history' ? 'none' : 'history'))}
+                data-testid="online-mobile-history-btn"
               >
                 <IconList size={15} />
                 <span>Lịch sử</span>
@@ -665,6 +770,7 @@ export function OnlineGameScreen() {
                   drawer === 'more' ? styles.mobileBtnActive : ''
                 }`}
                 onClick={() => setDrawer((d) => (d === 'more' ? 'none' : 'more'))}
+                data-testid="online-mobile-more-btn"
               >
                 <IconMore size={15} />
                 <span>Thêm</span>
@@ -673,6 +779,9 @@ export function OnlineGameScreen() {
           </div>
         </aside>
       </div>
+
+      {/* Mobile sheets & backdrop portaled to document.body to escape any stacking/containing block */}
+      {mobilePortalOverlay}
 
       {/* Kick Confirmation */}
       {confirmKickOpen ? (

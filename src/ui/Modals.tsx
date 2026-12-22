@@ -1,5 +1,7 @@
+import { useEffect } from 'react';
 import { DIFFICULTY_LEVELS, DIFFICULTY_ORDER, type DifficultyId } from '../config/aiLevels';
 import { TIME_CONTROLS, TIME_CONTROL_ORDER, type TimeControlId } from '../config/timeControls';
+import { useOnlineStore } from '../online/onlineStore';
 import type { GraphicsQuality } from '../persistence/settingsStore';
 import type { Color, RepetitionRule, TerminationReason } from '../rules/types';
 import { useGameStore } from '../state/gameStore';
@@ -98,6 +100,7 @@ function formatOutcomeHeadline(
 export function Modals() {
   const screen = useGameStore((s) => s.screen);
   const status = useGameStore((s) => s.status);
+  const onlineActive = useOnlineStore((s) => s.active);
   const playerColor = useGameStore((s) => s.playerColor);
   const moveHistory = useGameStore((s) => s.moveHistory);
   const settings = useGameStore((s) => s.settings);
@@ -112,14 +115,26 @@ export function Modals() {
   const restartMatch = useGameStore((s) => s.restartMatch);
   const returnToMenu = useGameStore((s) => s.returnToMenu);
 
-  const showResultModal = screen === 'game' && status.over;
+  const showResultModal = !onlineActive && screen === 'game' && status.over;
+  const showConfirmModal = !onlineActive && confirmModal;
   const outcomeText = showResultModal
     ? formatOutcomeHeadline(status.winner, playerColor, status.reason)
     : null;
 
+  useEffect(() => {
+    if (!showConfirmModal && !settingsOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (settingsOpen) setSettingsOpen(false);
+      else if (showConfirmModal) setConfirmModal(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showConfirmModal, settingsOpen, setConfirmModal, setSettingsOpen]);
+
   return (
     <>
-      {confirmModal ? (
+      {showConfirmModal ? (
         <div
           className={styles.backdrop}
           role="dialog"

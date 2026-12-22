@@ -61,12 +61,34 @@ export function OnlineLobbyScreen() {
   const inviteUrl = roomId ? buildInviteUrl(roomId) : '';
 
   const handleCopy = async (text: string, kind: 'code' | 'link') => {
+    let copied = false;
     try {
-      await navigator.clipboard.writeText(text);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+    if (!copied && typeof document !== 'undefined') {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        copied = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {
+        copied = false;
+      }
+    }
+    if (copied) {
       setCopiedKind(kind);
       setTimeout(() => setCopiedKind((prev) => (prev === kind ? null : prev)), 2000);
-    } catch {
-      // Fallback: ignore silently if clipboard blocked
     }
   };
 

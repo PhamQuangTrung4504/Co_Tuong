@@ -49,8 +49,7 @@
   flex-direction: column;
   min-height: 0;
   border-radius: var(--radius-md);
-  background: var(--surface-wood-hud);
-  backdrop-filter: blur(8px);
+  background: rgba(28, 19, 12, 0.94);
   border: 1px solid var(--bronze-line);
   box-shadow: var(--shadow-card);
   overflow: hidden;
@@ -63,8 +62,7 @@
   align-items: stretch;
   gap: 0.52rem;
   padding: 0.68rem 0.78rem;
-  background: var(--surface-wood-hud);
-  backdrop-filter: blur(8px);
+  background: rgba(28, 19, 12, 0.94);
   border: 1px solid var(--bronze-line);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-card);
@@ -240,7 +238,6 @@
   padding: 0.42rem 0.72rem;
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-modal);
-  backdrop-filter: blur(8px);
   animation: toastIn var(--dur-med) var(--ease-out) forwards;
 }
 
@@ -732,7 +729,7 @@
     position: fixed;
     inset: 0;
     z-index: 30;
-    background: rgba(10, 8, 5, 0.24);
+    background: transparent;
   }
 
   .historySection,
@@ -754,8 +751,8 @@
     left: 0.55rem;
     right: 0.55rem;
     bottom: calc(4.2rem + env(safe-area-inset-bottom));
-    max-height: min(62dvh, 460px);
-    z-index: 35;
+    max-height: min(62dvh, calc(100dvh - 5.5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+    z-index: 40;
     flex-direction: column;
     gap: 0.65rem;
     background: rgba(28, 19, 12, 0.96);
@@ -926,7 +923,7 @@
     position: fixed;
     inset: 0;
     z-index: 30;
-    background: rgba(10, 8, 5, 0.24);
+    background: transparent;
   }
 
   .historySection,
@@ -944,7 +941,7 @@
     left: auto;
     width: min(360px, 85vw);
     max-height: none;
-    z-index: 35;
+    z-index: 40;
     flex-direction: column;
     gap: 0.55rem;
     background: rgba(28, 19, 12, 0.96);
@@ -980,5 +977,60 @@
   .mobileBackBtn {
     display: inline-flex;
     width: 100%;
+  }
+}
+
+@media (min-width: 901px) and (max-height: 700px) {
+  .sideBody {
+    overflow-y: auto;
+  }
+}
+
+.portalBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  background: transparent;
+}
+
+.portalSheet,
+.portalHistorySheet {
+  position: fixed;
+  left: 0.55rem;
+  right: 0.55rem;
+  bottom: calc(4.2rem + env(safe-area-inset-bottom));
+  max-height: min(62dvh, calc(100dvh - 5.5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  background: rgba(28, 19, 12, 0.97);
+  border: 1px solid var(--bronze-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-modal);
+  color: var(--text-on-dark);
+}
+
+.portalSheet {
+  padding: 0.8rem;
+  overflow-y: auto;
+}
+
+.portalHistorySheet {
+  padding: 0;
+  border: none;
+  background: transparent;
+  overflow: hidden;
+}
+
+@media (max-height: 520px) and (orientation: landscape) {
+  .portalSheet,
+  .portalHistorySheet {
+    top: 0.5rem;
+    right: 0.5rem;
+    bottom: 0.5rem;
+    left: auto;
+    width: min(360px, 85vw);
+    max-height: none;
   }
 }
