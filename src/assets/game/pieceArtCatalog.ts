@@ -44,6 +44,14 @@ export const SCENERY_ASSET_URLS = {
   emblemBlack: assetUrl('assets/game/scenery/emblem-black.webp'),
 } as const;
 
+export const GAME_LOGO_URLS = {
+  logoWebp: assetUrl('assets/game/logo/logo-256.webp'),
+  icon192: assetUrl('assets/game/logo/icon-192.png'),
+  icon512: assetUrl('assets/game/logo/icon-512.png'),
+  appleTouch: assetUrl('assets/game/logo/apple-touch-icon.png'),
+  favicon32: assetUrl('assets/game/logo/icon-32.png'),
+} as const;
+
 export function getPieceFaceTextureUrl(color: Color, type: PieceType): string {
   return assetUrl(`assets/game/pieces/${SIDE_DIR[color]}-${type}.webp`);
 }

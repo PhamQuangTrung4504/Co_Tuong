@@ -1,0 +1,23 @@
+{
+  "name": "Kỳ Đạo — Cờ Tướng & Cờ Úp 2.5D",
+  "short_name": "Kỳ Đạo",
+  "description": "Game Cờ Tướng và Cờ Úp 2.5D chuẩn mực với AI Pikafish NNUE và Chơi Online 1vs1.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#172a23",
+  "theme_color": "#1c130c",
+  "icons": [
+    {
+      "src": "./assets/game/logo/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./assets/game/logo/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

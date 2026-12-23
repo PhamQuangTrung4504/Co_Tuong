@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { getPieceSpriteUrl, preloadPieceArtAssets } from '../assets/game/pieceArtCatalog';
+import { GAME_LOGO_URLS, preloadPieceArtAssets } from '../assets/game/pieceArtCatalog';
 import { DIFFICULTY_LEVELS } from '../config/aiLevels';
 import { TIME_CONTROLS } from '../config/timeControls';
 import { useOnlineStore } from '../online/onlineStore';
@@ -103,8 +103,8 @@ export function ModeSelectScreen() {
           <div className={styles.brand}>
             <div className={styles.emblem} aria-hidden="true">
               <img
-                src={getPieceSpriteUrl('w', 'k')}
-                alt=""
+                src={GAME_LOGO_URLS.logoWebp}
+                alt="Logo Kỳ Đạo"
                 className={styles.emblemSprite}
                 draggable={false}
               />

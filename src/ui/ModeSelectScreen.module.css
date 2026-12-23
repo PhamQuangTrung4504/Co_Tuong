@@ -46,18 +46,22 @@
 }
 
 .emblem {
-  width: 3.6rem;
-  height: 3.6rem;
+  width: 3.7rem;
+  height: 3.7rem;
+  border-radius: 13px;
+  overflow: hidden;
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  filter: drop-shadow(0 5px 10px rgba(0, 0, 0, 0.45));
+  border: 1.5px solid rgba(235, 194, 118, 0.56);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.48);
+  background: #1a120b;
 }
 
 .emblemSprite {
   width: 100%;
   height: 100%;
-  object-fit: contain;
+  object-fit: cover;
   display: block;
 }
 

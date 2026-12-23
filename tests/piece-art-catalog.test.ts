@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   BOARD_ASSET_URLS,
+  GAME_LOGO_URLS,
   getBanqiBackSpriteUrl,
   getBanqiBackTextureUrl,
   getPieceFaceTextureUrl,
@@ -52,6 +53,9 @@ describe('pieceArtCatalog', () => {
     expect(SCENERY_ASSET_URLS.courtyardBg).toContain('courtyard-bg.webp');
     expect(getPlayerEmblemUrl('w')).toContain('emblem-red.webp');
     expect(getPlayerEmblemUrl('b')).toContain('emblem-black.webp');
+
+    expect(GAME_LOGO_URLS.logoWebp).toContain('logo-256.webp');
+    expect(GAME_LOGO_URLS.icon512).toContain('icon-512.png');
 
     expect(listAllPreloadUrls().length).toBe(19);
   });
