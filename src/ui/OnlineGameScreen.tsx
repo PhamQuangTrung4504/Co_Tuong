@@ -149,8 +149,10 @@ export function OnlineGameScreen() {
   const resignMatch = useOnlineStore((s) => s.resignMatch);
   const requestRematchAction = useOnlineStore((s) => s.requestRematchAction);
   const cancelRematchAction = useOnlineStore((s) => s.cancelRematchAction);
+  const loading = useOnlineStore((s) => s.loading);
   const acceptRematchAction = useOnlineStore((s) => s.acceptRematchAction);
   const declineRematchAction = useOnlineStore((s) => s.declineRematchAction);
+  const quickCreateNewRoomAfterFinish = useOnlineStore((s) => s.quickCreateNewRoomAfterFinish);
   const kickCurrentGuest = useOnlineStore((s) => s.kickCurrentGuest);
   const resolveDisconnectedGuest = useOnlineStore((s) => s.resolveDisconnectedGuest);
   const continueWaitingForHost = useOnlineStore((s) => s.continueWaitingForHost);
@@ -943,7 +945,7 @@ export function OnlineGameScreen() {
               {!roomCleanedUp ? (
                 iSentRematch ? (
                   <div className={onlineStyles.rematchBox} data-testid="rematch-waiting-box">
-                    <p className={onlineStyles.rematchText}>Đang chờ đối thủ đồng ý…</p>
+                    <p className={onlineStyles.rematchText}>Đang chờ đối thủ đồng ý chơi lại…</p>
                     <button
                       type="button"
                       className={`${btn.btn} ${btn.secondary}`}
@@ -956,7 +958,7 @@ export function OnlineGameScreen() {
                   </div>
                 ) : oppSentRematch ? (
                   <div className={onlineStyles.rematchBox} data-testid="rematch-incoming-box">
-                    <p className={onlineStyles.rematchText}>Đối thủ muốn chơi tiếp (đổi màu quân)</p>
+                    <p className={onlineStyles.rematchText}>Đối thủ muốn chơi lại (đổi màu quân)</p>
                     <div className={onlineStyles.confirmRow}>
                       <button
                         type="button"
@@ -965,7 +967,7 @@ export function OnlineGameScreen() {
                         onClick={() => void acceptRematchAction()}
                         data-testid="accept-rematch-btn"
                       >
-                        Đồng ý chơi tiếp
+                        Đồng ý chơi lại
                       </button>
                       <button
                         type="button"
@@ -986,10 +988,22 @@ export function OnlineGameScreen() {
                     onClick={() => void requestRematchAction()}
                     data-testid="online-rematch-btn"
                   >
-                    <span>Chơi tiếp (Tái đấu)</span>
+                    <span>
+                      {isBanqiOnline ? 'Chơi lại · Xáo bàn & Đổi bên' : 'Chơi lại (Đổi bên)'}
+                    </span>
                   </button>
                 )
-              ) : null}
+              ) : (
+                <button
+                  type="button"
+                  className={`${btn.btn} ${btn.lg} ${btn.gold}`}
+                  disabled={loading}
+                  onClick={() => void quickCreateNewRoomAfterFinish()}
+                  data-testid="online-rematch-new-room-btn"
+                >
+                  <span>{loading ? 'Đang tạo phòng mới…' : 'Chơi lại (Tạo phòng mới)'}</span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -1005,7 +1019,7 @@ export function OnlineGameScreen() {
                 data-testid="online-cleanup-home-btn"
               >
                 <IconTrash size={15} />
-                <span>Dọn phòng &amp; Về trang chính</span>
+                <span>{roomCleanedUp ? 'Về trang chính' : 'Dọn phòng & Về trang chính'}</span>
               </button>
             </div>
           </div>

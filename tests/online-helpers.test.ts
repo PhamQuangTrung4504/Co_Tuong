@@ -8,9 +8,12 @@ import {
   CHAT_MAX_MESSAGES,
   checkLocalPeerAway,
   computeCapturedFromFen,
+  computeExtendedRematchExpiresAt,
+  computeFinishedRoomPatch,
   computeLiveOnlineClock,
   computeRematchRemainingSec,
   computeRematchState,
+  computeTurnElapsedMs,
   createLocalPeerTracker,
   formatMatchResultReason,
   generateRoomCode,
@@ -19,8 +22,10 @@ import {
   normalizeRoomCode,
   onlineColorToRuleColor,
   PEER_AWAY_TIMEOUT_MS,
+  REMATCH_TIMEOUT_MS,
   ROOM_CODE_ALPHABET,
   ruleColorToOnlineColor,
+  shouldAutoCleanupFinishedRoom,
   STALE_SEEN_MS,
   updateLocalPeerTracker,
   type ChatMessage,
@@ -354,5 +359,72 @@ describe('online helpers', () => {
     expect(computeRematchRemainingSec(10_000, 15_000)).toBe(0);
     expect(computeRematchRemainingSec(69_200, 10_000)).toBe(60);
     expect(computeRematchRemainingSec(10_100, 10_000)).toBe(1);
+  });
+
+  it('always writes a 60s rematchExpiresAt on finished room patch and guards auto-cleanup', () => {
+    const now = 1_000_000;
+    const patch = computeFinishedRoomPatch(now);
+    expect(patch).toEqual({
+      status: 'finished',
+      rematchRequestedBy: null,
+      rematchExpiresAt: now + REMATCH_TIMEOUT_MS,
+    });
+
+    // Never auto-cleanup on missing, zero, or invalid expiry
+    expect(shouldAutoCleanupFinishedRoom(null, now)).toBe(false);
+    expect(shouldAutoCleanupFinishedRoom(undefined, now)).toBe(false);
+    expect(shouldAutoCleanupFinishedRoom(0, now)).toBe(false);
+    expect(shouldAutoCleanupFinishedRoom(Number.NaN, now)).toBe(false);
+    expect(shouldAutoCleanupFinishedRoom(now + 1, now)).toBe(false);
+    expect(shouldAutoCleanupFinishedRoom(now, now)).toBe(true);
+    expect(shouldAutoCleanupFinishedRoom(now - 500, now)).toBe(true);
+  });
+
+  it('extends rematchExpiresAt by at least 30s without shortening longer deadlines', () => {
+    const now = 500_000;
+    expect(computeExtendedRematchExpiresAt(null, now, 30_000)).toBe(now + 30_000);
+    expect(computeExtendedRematchExpiresAt(now + 5_000, now, 30_000)).toBe(now + 30_000);
+    expect(computeExtendedRematchExpiresAt(now + 55_000, now, 30_000)).toBe(now + 55_000);
+  });
+
+  it('deducts turn elapsed time symmetrically for Red and Black under ±25s device clock skew', () => {
+    const tc = { initialMs: 15 * 60_000, incrementMs: 0 };
+    const redClockSkew = -25_000; // Red device is 25s behind Black
+    let redRem = tc.initialMs;
+    let blackRem = tc.initialMs;
+    let trueNow = 10_000;
+    let lastWriterTs = trueNow + redClockSkew;
+
+    // Simulate 4 alternating turns of 12s actual thinking each
+    for (let ply = 0; ply < 4; ply++) {
+      const turn: 'red' | 'black' = ply % 2 === 0 ? 'red' : 'black';
+      const localTurnStart = trueNow + (turn === 'red' ? redClockSkew : 0);
+      trueNow += 12_000;
+      const localNow = trueNow + (turn === 'red' ? redClockSkew : 0);
+      const clientElapsed = localNow - localTurnStart; // exact 12_000ms regardless of skew
+
+      const used = computeTurnElapsedMs(lastWriterTs, localNow, clientElapsed);
+      expect(used).toBe(12_000);
+
+      if (turn === 'red') redRem -= used;
+      else blackRem -= used;
+      lastWriterTs = localNow;
+
+      // Live display clock with localTurnStart override also reflects exact remaining time
+      const snap = computeLiveOnlineClock(
+        { redRemainingMs: redRem, blackRemainingMs: blackRem, turnStartedAt: lastWriterTs },
+        turn,
+        tc,
+        true,
+        localNow,
+        localNow,
+      );
+      expect(snap.totalRemainingMs.w).toBe(redRem);
+      expect(snap.totalRemainingMs.b).toBe(blackRem);
+    }
+
+    // After 2 moves each of 12s, BOTH Red and Black MUST lose exactly 24s (never stuck at 15:00!)
+    expect(redRem).toBe(15 * 60_000 - 24_000);
+    expect(blackRem).toBe(15 * 60_000 - 24_000);
   });
 });

@@ -65,6 +65,13 @@ export interface MoveAnimationPayload {
   onCaptureHandoff?: (info: CaptureHandoffInfo) => void;
 }
 
+export interface ShuffleResetOptions {
+  mode: 'xiangqi' | 'banqi';
+  nextPerspective: Color;
+  onShuffleStart?: () => void;
+  onComplete?: () => void;
+}
+
 export interface BoardInteractionCallbacks {
   onSquareSelect?: (square: Square) => boolean;
   onMoveAttempt?: (move: Move) => void;
@@ -128,6 +135,7 @@ export class BoardRenderer3D {
   private quality: GraphicsQuality = 'high';
   private readonly softwareGpu: boolean;
   private interactionLocked = false;
+  private isShuffling = false;
   private callbacks: BoardInteractionCallbacks = {};
   private currentTiltDeg = 6.5;
   private lastGridPxPerWorld = 0;
@@ -421,6 +429,7 @@ export class BoardRenderer3D {
   }
 
   cancelAnimations(): void {
+    this.isShuffling = false;
     this.anim.clearAll();
     for (const [id, handle] of this.pieceMap.entries()) {
       const sq = this.pieceSquareMap.get(id);
@@ -429,6 +438,286 @@ export class BoardRenderer3D {
       }
     }
     this.needsRender = true;
+  }
+
+  getIsShuffling(): boolean {
+    return this.isShuffling;
+  }
+
+  /**
+   * 3D shuffle/deal reset transition for online rematch:
+   * - Banqi (~1420ms): 2 Generals stay face-up and glide to e0/e9; 30 non-Generals
+   *   flip strictly face-down (`隱`), gather over the river, counter-orbit in 3 rings,
+   *   then fan-deal back to their new starting squares (never exposes new `actualType`).
+   * - Xiangqi (~750ms): 32 pieces glide along a gentle arc to the new perspective layout.
+   */
+  playShuffleResetAnimation(
+    nextItems: RenderPieceItem[],
+    options: ShuffleResetOptions,
+  ): number {
+    this.anim.clearAll();
+    this.hoveredPieceId = null;
+    if (this.isDraggingActive) {
+      this.cancelDrag();
+    }
+    this.setSelection(null, [], () => false);
+    this.setLastMove(null);
+    this.setCheckState(null, []);
+    this.setHintMove(null);
+
+    // Snapshot previous on-board positions & publicly revealed faces BEFORE switching perspective
+    const prevMap = new Map<
+      string,
+      { pos: THREE.Vector3; wasRevealed: boolean; displayType: PieceType | null; color: Color }
+    >();
+    for (const [id, handle] of this.pieceMap.entries()) {
+      prevMap.set(id, {
+        pos: handle.group.position.clone(),
+        wasRevealed: handle.revealed,
+        displayType: handle.displayType,
+        color: handle.color,
+      });
+    }
+
+    this.perspective = options.nextPerspective;
+    this.boardPlaneMesh.rotation.z = options.nextPerspective === 'w' ? 0 : Math.PI;
+
+    // Reduced-motion fast path: immediate clean board swap
+    if (this.anim.isReducedMotion()) {
+      this.isShuffling = false;
+      this.syncBoard(nextItems, false);
+      options.onComplete?.();
+      return 0;
+    }
+
+    // Clear old meshes and spawn fresh meshes strictly from public `nextItems`
+    for (const handle of this.pieceMap.values()) {
+      this.piecesGroup.remove(handle.group);
+      this.shadowsGroup.remove(handle.contactShadow);
+      handle.contactShadowMat.dispose();
+    }
+    this.pieceMap.clear();
+    this.pieceSquareMap.clear();
+
+    const handles: Array<{
+      item: RenderPieceItem;
+      handle: PieceMeshHandle;
+      startPos: THREE.Vector3;
+      targetPos: THREE.Vector3;
+      prevWasRevealed: boolean;
+      prevDisplayType: PieceType | null;
+    }> = [];
+
+    nextItems.forEach((item, idx) => {
+      const handle = buildPieceMesh(
+        this.pieceAssets,
+        item.id,
+        item.color,
+        item.displayType,
+        item.revealed,
+      );
+      const targetPos = this.squareToWorld(item.square);
+      const prev = prevMap.get(item.id);
+      const fallbackAngle = (idx / Math.max(1, nextItems.length)) * Math.PI * 2;
+      const startPos = prev
+        ? prev.pos.clone()
+        : new THREE.Vector3(
+            Math.cos(fallbackAngle) * 3.8,
+            BASE_PIECE_Y + 0.16,
+            Math.sin(fallbackAngle) * 4.2,
+          );
+      handle.group.position.copy(startPos);
+      this.syncPieceShadow(handle, startPos.x, startPos.z, Math.max(0, startPos.y - BASE_PIECE_Y));
+      this.piecesGroup.add(handle.group);
+      this.shadowsGroup.add(handle.contactShadow);
+      this.pieceMap.set(item.id, handle);
+      this.pieceSquareMap.set(item.id, { ...item.square });
+
+      handles.push({
+        item,
+        handle,
+        startPos,
+        targetPos,
+        prevWasRevealed: Boolean(prev?.wasRevealed && prev.displayType),
+        prevDisplayType: prev?.displayType ?? null,
+      });
+    });
+
+    this.isShuffling = true;
+    this.needsRender = true;
+
+    let finished = false;
+    const finishAll = () => {
+      if (finished) return;
+      finished = true;
+      this.isShuffling = false;
+      for (const entry of handles) {
+        entry.handle.topCap.material =
+          entry.item.revealed && entry.item.displayType
+            ? this.pieceAssets.faceMaterials[`${entry.item.color}-${entry.item.displayType}`]!
+            : this.pieceAssets.backMaterials[entry.item.color];
+        entry.handle.revealed = entry.item.revealed;
+        entry.handle.displayType = entry.item.displayType;
+        this.resetPieceVisual(entry.handle, entry.item.square);
+      }
+      this.needsRender = true;
+      options.onComplete?.();
+    };
+
+    if (options.mode === 'banqi') {
+      const totalDurationMs = 1420;
+      const gatherMs = 280;
+      const swirlMs = 650;
+      const dealStartMs = gatherMs + swirlMs; // 930ms
+      const ringRadii = [0.72, 1.48, 2.24];
+      const ringSpeeds = [2.9, -2.35, 1.85];
+      const ringCounts = [6, 10, 14];
+
+      const nonGenerals = handles.filter((e) => !(e.item.displayType === 'k' && e.item.revealed));
+      const generals = handles.filter((e) => e.item.displayType === 'k' && e.item.revealed);
+
+      // Prepare old public faces briefly for pieces that were face-up last round
+      for (const entry of nonGenerals) {
+        if (entry.prevWasRevealed && entry.prevDisplayType) {
+          const oldMat = this.pieceAssets.faceMaterials[`${entry.item.color}-${entry.prevDisplayType}`];
+          if (oldMat) {
+            entry.handle.topCap.material = oldMat;
+            entry.handle.group.rotation.z = 0;
+          }
+        }
+      }
+
+      // Compute concentric orbit targets over the river center
+      const ringAssign = nonGenerals.map((_, k) => {
+        if (k < 6) return { ring: 0, slot: k, count: ringCounts[0]! };
+        if (k < 16) return { ring: 1, slot: k - 6, count: ringCounts[1]! };
+        return { ring: 2, slot: k - 16, count: ringCounts[2]! };
+      });
+
+      this.anim.scheduleEvent('shuffle-audio', 220, () => {
+        options.onShuffleStart?.();
+      });
+
+      this.anim.add(
+        'shuffle-reset-banqi',
+        totalDurationMs,
+        (progress) => {
+          const elapsed = progress * totalDurationMs;
+
+          // Generals remain face-up and glide directly to e0/e9
+          for (const g of generals) {
+            const gt = Math.min(1, elapsed / 440);
+            const ge = easeInOutCubic(gt);
+            const x = g.startPos.x + (g.targetPos.x - g.startPos.x) * ge;
+            const z = g.startPos.z + (g.targetPos.z - g.startPos.z) * ge;
+            const lift = Math.sin(gt * Math.PI) * 0.36;
+            g.handle.group.position.set(x, BASE_PIECE_Y + lift, z);
+            g.handle.group.rotation.set(0, 0, 0);
+            this.syncPieceShadow(g.handle, x, z, lift);
+          }
+
+          // 30 non-Generals: gather & flip face-down -> counter-orbit swirl -> staggered fan deal
+          nonGenerals.forEach((entry, k) => {
+            const meta = ringAssign[k]!;
+            const radius = ringRadii[meta.ring]!;
+            const baseAngle = (meta.slot / meta.count) * Math.PI * 2 + meta.ring * 0.42;
+            const gatherX = Math.cos(baseAngle) * radius * 1.15;
+            const gatherZ = Math.sin(baseAngle) * radius * 0.85;
+            const orbitBaseLift = 0.36 + meta.ring * 0.08 + (k % 2) * 0.04;
+
+            if (elapsed <= gatherMs) {
+              const p = elapsed / gatherMs;
+              const e = easeInOutCubic(p);
+              const x = entry.startPos.x + (gatherX - entry.startPos.x) * e;
+              const z = entry.startPos.z + (gatherZ - entry.startPos.z) * e;
+              const lift = (entry.startPos.y - BASE_PIECE_Y) * (1 - e) + orbitBaseLift * e;
+              entry.handle.group.position.set(x, BASE_PIECE_Y + lift, z);
+
+              if (entry.prevWasRevealed) {
+                const rotZ = Math.PI * easeInOutCubic(p);
+                entry.handle.group.rotation.set(Math.sin(p * Math.PI) * 0.16, 0, rotZ);
+                if (p >= 0.5) {
+                  entry.handle.topCap.material = this.pieceAssets.backMaterials[entry.item.color];
+                }
+              } else {
+                entry.handle.group.rotation.set(Math.sin(p * Math.PI) * 0.1, 0, Math.PI);
+              }
+              this.syncPieceShadow(entry.handle, x, z, lift);
+            } else if (elapsed <= dealStartMs) {
+              // Strictly face-down during the entire swirl
+              entry.handle.topCap.material = this.pieceAssets.backMaterials[entry.item.color];
+              const sp = (elapsed - gatherMs) / swirlMs;
+              const swirlRamp = Math.sin(sp * Math.PI);
+              const angle = baseAngle + ringSpeeds[meta.ring]! * Math.PI * easeInOutCubic(sp);
+              const breathe = 1 + 0.12 * Math.sin(sp * Math.PI * 2 + k * 0.4);
+              const x = Math.cos(angle) * radius * 1.15 * breathe;
+              const z = Math.sin(angle) * radius * 0.85 * breathe;
+              const lift = orbitBaseLift + 0.08 * Math.sin(sp * Math.PI * 3 + meta.slot);
+              entry.handle.group.position.set(x, BASE_PIECE_Y + lift, z);
+              entry.handle.group.rotation.set(
+                Math.sin(angle) * 0.14 * swirlRamp,
+                Math.cos(angle) * 0.06 * swirlRamp,
+                Math.PI,
+              );
+              this.syncPieceShadow(entry.handle, x, z, lift);
+            } else {
+              // Staggered fan deal back to exact target slots
+              entry.handle.topCap.material = this.pieceAssets.backMaterials[entry.item.color];
+              const endAngle = baseAngle + ringSpeeds[meta.ring]! * Math.PI;
+              const swirlEndX = Math.cos(endAngle) * radius * 1.15;
+              const swirlEndZ = Math.sin(endAngle) * radius * 0.85;
+              const delay = k * 8;
+              const dealDur = 258;
+              const rawDp = (elapsed - dealStartMs - delay) / dealDur;
+              const dp = Math.max(0, Math.min(1, rawDp));
+              const de = easeOutCubic(dp);
+              const x = swirlEndX + (entry.targetPos.x - swirlEndX) * de;
+              const z = swirlEndZ + (entry.targetPos.z - swirlEndZ) * de;
+              const lift = orbitBaseLift * (1 - de) + Math.sin(dp * Math.PI) * 0.16;
+              entry.handle.group.position.set(x, BASE_PIECE_Y + lift, z);
+              entry.handle.group.rotation.set(0, 0, Math.PI);
+              this.syncPieceShadow(entry.handle, x, z, lift);
+            }
+          });
+          this.needsRender = true;
+        },
+        finishAll,
+        () => {
+          this.isShuffling = false;
+        },
+      );
+      return totalDurationMs;
+    }
+
+    // Xiangqi smooth low-arc glide reset (~750ms)
+    const totalDurationMs = 750;
+    const glideMs = 520;
+    options.onShuffleStart?.();
+
+    this.anim.add(
+      'shuffle-reset-xiangqi',
+      totalDurationMs,
+      (progress) => {
+        const elapsed = progress * totalDurationMs;
+        handles.forEach((entry, k) => {
+          const delay = k * 7;
+          const p = Math.max(0, Math.min(1, (elapsed - delay) / glideMs));
+          const e = easeInOutCubic(p);
+          const x = entry.startPos.x + (entry.targetPos.x - entry.startPos.x) * e;
+          const z = entry.startPos.z + (entry.targetPos.z - entry.startPos.z) * e;
+          const lift = Math.sin(p * Math.PI) * 0.34;
+          entry.handle.group.position.set(x, BASE_PIECE_Y + lift, z);
+          entry.handle.group.rotation.set(0, 0, entry.item.revealed ? 0 : Math.PI);
+          this.syncPieceShadow(entry.handle, x, z, lift);
+        });
+        this.needsRender = true;
+      },
+      finishAll,
+      () => {
+        this.isShuffling = false;
+      },
+    );
+    return totalDurationMs;
   }
 
   private squareToWorld(sq: Square): THREE.Vector3 {
@@ -1192,7 +1481,7 @@ export class BoardRenderer3D {
 
   private onPointerDown = (e: PointerEvent): void => {
     if (e.button !== 0) return;
-    if (this.interactionLocked) {
+    if (this.interactionLocked || this.isShuffling) {
       this.callbacks.onLockedClick?.();
       return;
     }
@@ -1220,7 +1509,7 @@ export class BoardRenderer3D {
   private onPointerMove = (e: PointerEvent): void => {
     const pt = this.getBoardRaycastPoint(e.clientX, e.clientY);
 
-    if (!this.interactionLocked && this.draggingPieceId && this.dragStartClient && pt) {
+    if (!this.interactionLocked && !this.isShuffling && this.draggingPieceId && this.dragStartClient && pt) {
       const distPx = Math.hypot(
         e.clientX - this.dragStartClient.x,
         e.clientY - this.dragStartClient.y,
@@ -1417,6 +1706,7 @@ export class BoardRenderer3D {
 
   destroy(): void {
     this.destroyed = true;
+    this.isShuffling = false;
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;

@@ -32,13 +32,15 @@ import {
   buildFirestoreRestPatchBody,
   buildLastMovePayload,
   CHAT_MAX_MESSAGES,
+  computeExtendedRematchExpiresAt,
+  computeFinishedRoomPatch,
   computeRematchState,
+  computeTurnElapsedMs,
   generateRoomCode,
   isRoomJoinable,
   mapXiangqiStatusToMatchResult,
   normalizeRoomCode,
   onlineColorToRuleColor,
-  REMATCH_TIMEOUT_MS,
   resolveOnlineGameMode,
   STALE_SEEN_MS,
   type ChatDoc,
@@ -476,10 +478,7 @@ export async function requestRematch(roomId: string, uid: string): Promise<void>
       throw new OnlineError('UNKNOWN', 'Chưa thể yêu cầu tái đấu ở trạng thái hiện tại.');
     }
     const now = Date.now();
-    const expiresAt =
-      typeof room.rematchExpiresAt === 'number' && room.rematchExpiresAt > now
-        ? room.rematchExpiresAt
-        : now + REMATCH_TIMEOUT_MS;
+    const expiresAt = computeExtendedRematchExpiresAt(room.rematchExpiresAt, now, 30_000);
     tx.update(roomRef, {
       rematchRequestedBy: uid,
       rematchExpiresAt: expiresAt,
@@ -612,13 +611,11 @@ export async function leaveRoomAsGuest(
         }
       }
       tx.update(roomRef, {
-        status: 'finished',
+        ...computeFinishedRoomPatch(now),
         guestUid: null,
         guestLastSeenAt: null,
         guestHiddenAt: null,
         guestLeftAt: now,
-        rematchRequestedBy: null,
-        rematchExpiresAt: now + REMATCH_TIMEOUT_MS,
       });
     }).catch(() => undefined);
   }
@@ -680,13 +677,11 @@ export async function evictDisconnectedGuest(
       }
     }
     tx.update(roomRef, {
-      status: 'finished',
+      ...computeFinishedRoomPatch(now),
       guestUid: null,
       guestLastSeenAt: null,
       guestHiddenAt: null,
       guestLeftAt: now,
-      rematchRequestedBy: null,
-      rematchExpiresAt: now + REMATCH_TIMEOUT_MS,
     });
   });
 }
@@ -703,6 +698,7 @@ export async function submitOnlineMove(
   expectedPly: number,
   move: Move,
   timeControl: OnlineTimeControl,
+  clientElapsedMs?: number,
 ): Promise<{
   match: MatchDoc;
   record: XiangqiMoveRecord | BanqiMoveRecord | null;
@@ -752,7 +748,7 @@ export async function submitOnlineMove(
     let blackRemainingMs = current.clock.blackRemainingMs;
 
     if (timeControl.initialMs > 0) {
-      const elapsed = Math.max(0, now - current.clock.turnStartedAt);
+      const elapsed = computeTurnElapsedMs(current.clock.turnStartedAt, now, clientElapsedMs);
       if (current.currentTurn === 'red') {
         redRemainingMs = redRemainingMs - elapsed;
         if (redRemainingMs <= 0) {
@@ -773,11 +769,7 @@ export async function submitOnlineMove(
             result: timeoutMatch.result,
             updatedAt: now,
           });
-          tx.update(roomRef, {
-            status: 'finished',
-            rematchRequestedBy: null,
-            rematchExpiresAt: now + REMATCH_TIMEOUT_MS,
-          });
+          tx.update(roomRef, computeFinishedRoomPatch(now));
           return { match: timeoutMatch, record: null, timedOut: true };
         }
         redRemainingMs += Math.max(0, timeControl.incrementMs);
@@ -801,11 +793,7 @@ export async function submitOnlineMove(
             result: timeoutMatch.result,
             updatedAt: now,
           });
-          tx.update(roomRef, {
-            status: 'finished',
-            rematchRequestedBy: null,
-            rematchExpiresAt: now + REMATCH_TIMEOUT_MS,
-          });
+          tx.update(roomRef, computeFinishedRoomPatch(now));
           return { match: timeoutMatch, record: null, timedOut: true };
         }
         blackRemainingMs += Math.max(0, timeControl.incrementMs);
@@ -876,11 +864,7 @@ export async function submitOnlineMove(
     );
 
     if (result.status !== 'playing') {
-      tx.update(roomRef, {
-        status: 'finished',
-        rematchRequestedBy: null,
-        rematchExpiresAt: now + REMATCH_TIMEOUT_MS,
-      });
+      tx.update(roomRef, computeFinishedRoomPatch(now));
     }
 
     return { match: nextMatch, record, timedOut: false };
@@ -914,11 +898,7 @@ export async function resignOnlineMatch(roomId: string, uid: string): Promise<vo
       result: { status: winnerStatus, reason: 'resign' },
       updatedAt: now,
     });
-    tx.update(roomRef, {
-      status: 'finished',
-      rematchRequestedBy: null,
-      rematchExpiresAt: now + REMATCH_TIMEOUT_MS,
-    });
+    tx.update(roomRef, computeFinishedRoomPatch(now));
   });
 }
 
@@ -965,11 +945,7 @@ export async function respondOnlineDraw(
         result: { status: 'draw', reason: 'agreed-draw' },
         updatedAt: now,
       });
-      tx.update(roomRef, {
-        status: 'finished',
-        rematchRequestedBy: null,
-        rematchExpiresAt: now + REMATCH_TIMEOUT_MS,
-      });
+      tx.update(roomRef, computeFinishedRoomPatch(now));
     } else {
       tx.update(matchRef, {
         drawOfferBy: null,
@@ -982,6 +958,7 @@ export async function respondOnlineDraw(
 export async function claimOnlineTimeout(
   roomId: string,
   timeControl: OnlineTimeControl,
+  clientElapsedMs?: number,
 ): Promise<void> {
   if (timeControl.initialMs <= 0) return;
   const db = getOnlineDb();
@@ -995,7 +972,7 @@ export async function claimOnlineTimeout(
     if (current.result.status !== 'playing') return;
 
     const now = Date.now();
-    const elapsed = Math.max(0, now - current.clock.turnStartedAt);
+    const elapsed = computeTurnElapsedMs(current.clock.turnStartedAt, now, clientElapsedMs);
     const activeRemaining =
       current.currentTurn === 'red'
         ? current.clock.redRemainingMs - elapsed
@@ -1015,11 +992,7 @@ export async function claimOnlineTimeout(
       result: { status: resultStatus, reason: 'timeout-total' },
       updatedAt: now,
     });
-    tx.update(roomRef, {
-      status: 'finished',
-      rematchRequestedBy: null,
-      rematchExpiresAt: now + REMATCH_TIMEOUT_MS,
-    });
+    tx.update(roomRef, computeFinishedRoomPatch(now));
   });
 }
 

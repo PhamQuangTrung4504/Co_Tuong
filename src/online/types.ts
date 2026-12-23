@@ -253,12 +253,62 @@ export function computeCapturedFromFen(fen: string): {
   return { byRed, byBlack };
 }
 
+export function computeTurnElapsedMs(
+  turnStartedAt: number,
+  nowMs: number,
+  clientElapsedMs?: number | null,
+): number {
+  if (
+    typeof clientElapsedMs === 'number' &&
+    Number.isFinite(clientElapsedMs) &&
+    clientElapsedMs >= 0
+  ) {
+    return Math.floor(clientElapsedMs);
+  }
+  return Math.max(0, Math.floor(nowMs - turnStartedAt));
+}
+
+export function shouldAutoCleanupFinishedRoom(
+  expiresAt: number | null | undefined,
+  nowMs: number,
+): boolean {
+  if (typeof expiresAt !== 'number' || !Number.isFinite(expiresAt) || expiresAt <= 0) {
+    return false;
+  }
+  return nowMs >= expiresAt;
+}
+
+export function computeExtendedRematchExpiresAt(
+  prevExpiresAt: number | null | undefined,
+  nowMs: number,
+  minGraceMs = 30_000,
+): number {
+  const prev =
+    typeof prevExpiresAt === 'number' && Number.isFinite(prevExpiresAt) && prevExpiresAt > 0
+      ? prevExpiresAt
+      : 0;
+  return Math.max(prev, nowMs + Math.max(0, Math.floor(minGraceMs)));
+}
+
+export function computeFinishedRoomPatch(nowMs: number): {
+  status: 'finished';
+  rematchRequestedBy: null;
+  rematchExpiresAt: number;
+} {
+  return {
+    status: 'finished',
+    rematchRequestedBy: null,
+    rematchExpiresAt: nowMs + REMATCH_TIMEOUT_MS,
+  };
+}
+
 export function computeLiveOnlineClock(
   clock: MatchClock,
   currentTurn: OnlineColor,
   timeControl: OnlineTimeControl,
   isPlaying: boolean,
   nowMs: number,
+  turnStartedOverrideMs?: number | null,
 ): ClockSnapshot {
   const activeColor = onlineColorToRuleColor(currentTurn);
   if (timeControl.initialMs <= 0) {
@@ -275,7 +325,11 @@ export function computeLiveOnlineClock(
     };
   }
 
-  const elapsed = isPlaying ? Math.max(0, nowMs - clock.turnStartedAt) : 0;
+  const effectiveStart =
+    typeof turnStartedOverrideMs === 'number' && Number.isFinite(turnStartedOverrideMs)
+      ? turnStartedOverrideMs
+      : clock.turnStartedAt;
+  const elapsed = isPlaying ? Math.max(0, nowMs - effectiveStart) : 0;
   const redMs =
     currentTurn === 'red'
       ? Math.max(0, clock.redRemainingMs - elapsed)

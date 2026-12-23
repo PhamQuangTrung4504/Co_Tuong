@@ -77,6 +77,7 @@ import {
   onlineColorToRuleColor,
   REMATCH_TIMEOUT_MS,
   resolveOnlineGameMode,
+  shouldAutoCleanupFinishedRoom,
   updateLocalPeerTracker,
   type ChatMessage,
   type LocalPeerTracker,
@@ -153,6 +154,7 @@ interface OnlineStoreState {
   hostAwayBannerVisible: boolean;
 
   isAnimating: boolean;
+  isResetAnimating: boolean;
   isSubmittingMove: boolean;
   loading: boolean;
   warningAlert: WarningAlert | null;
@@ -210,6 +212,7 @@ interface OnlineStoreState {
   cancelRematchAction: () => Promise<void>;
   acceptRematchAction: () => Promise<void>;
   declineRematchAction: () => Promise<void>;
+  quickCreateNewRoomAfterFinish: () => Promise<void>;
 }
 
 const soundManager = new SoundManager();
@@ -221,6 +224,10 @@ let localPly = -1;
 let localRound = 1;
 let rematchCountdownIntervalId: ReturnType<typeof setInterval> | null = null;
 let revealBannerTimer: ReturnType<typeof setTimeout> | null = null;
+let resetAnimSafetyTimer: ReturnType<typeof setTimeout> | null = null;
+let localTurnObservedAtMs: number | null = null;
+let localTurnObservedForPly = -1;
+let localRematchDeadlineMs: number | null = null;
 
 let roomUnsub: Unsubscribe | null = null;
 let matchUnsub: Unsubscribe | null = null;
@@ -351,19 +358,36 @@ function markRoomCleanedUpLocally(): void {
   });
 }
 
-function startRematchCountdown(expiresAt: number): void {
+function startRematchCountdown(expiresAt: number | null | undefined): void {
   stopRematchCountdown();
+  const hasRemoteExpiry =
+    typeof expiresAt === 'number' && Number.isFinite(expiresAt) && expiresAt > 0;
+  const effectiveExpiresAt = hasRemoteExpiry
+    ? localRematchDeadlineMs !== null
+      ? Math.max(expiresAt, localRematchDeadlineMs)
+      : expiresAt
+    : localRematchDeadlineMs;
+
+  if (typeof effectiveExpiresAt !== 'number' || !Number.isFinite(effectiveExpiresAt) || effectiveExpiresAt <= 0) {
+    return;
+  }
+
   const update = () => {
     const s = useOnlineStore.getState();
     if (!s.active || s.phase !== 'finished' || s.roomCleanedUp || !s.roomId) {
       stopRematchCountdown();
       return;
     }
-    const sec = computeRematchRemainingSec(expiresAt, Date.now());
+    const now = Date.now();
+    const targetDeadline =
+      localRematchDeadlineMs !== null
+        ? Math.max(effectiveExpiresAt, localRematchDeadlineMs)
+        : effectiveExpiresAt;
+    const sec = computeRematchRemainingSec(targetDeadline, now);
     if (sec !== s.rematchCountdownSec) {
       useOnlineStore.setState({ rematchCountdownSec: sec });
     }
-    if (sec <= 0) {
+    if (shouldAutoCleanupFinishedRoom(targetDeadline, now)) {
       const targetRoomId = s.roomId;
       markRoomCleanedUpLocally();
       void cleanupFinishedRoomData(targetRoomId);
@@ -413,12 +437,15 @@ function onVisibilityChange(): void {
   if (!hidden) {
     pageHideSentForRoom = null;
     if (s.match) {
+      const turnOverride =
+        localTurnObservedForPly === s.match.ply ? localTurnObservedAtMs : null;
       const snap = computeLiveOnlineClock(
         s.match.clock,
         s.match.currentTurn,
         s.room.timeControl,
         s.match.result.status === 'playing',
         Date.now(),
+        turnOverride,
       );
       useOnlineStore.setState({ clockSnapshot: snap });
     }
@@ -565,12 +592,15 @@ function startClockTicker(): void {
       return;
     }
     const isPlaying = s.match.result.status === 'playing';
+    const turnOverride =
+      localTurnObservedForPly === s.match.ply ? localTurnObservedAtMs : null;
     const snap = computeLiveOnlineClock(
       s.match.clock,
       s.match.currentTurn,
       s.room.timeControl,
       isPlaying,
       Date.now(),
+      turnOverride,
     );
     const wSec =
       snap.totalRemainingMs.w === null ? 'inf' : String(Math.ceil(snap.totalRemainingMs.w / 1000));
@@ -588,7 +618,9 @@ function startClockTicker(): void {
       timeoutClaimedForPly !== s.match.ply
     ) {
       timeoutClaimedForPly = s.match.ply;
-      void claimOnlineTimeout(s.roomId, s.room.timeControl).catch(() => {
+      const elapsedOverride =
+        turnOverride !== null ? Math.max(0, Date.now() - turnOverride) : undefined;
+      void claimOnlineTimeout(s.roomId, s.room.timeControl, elapsedOverride).catch(() => {
         timeoutClaimedForPly = -1;
       });
     }
@@ -678,7 +710,7 @@ function updateRendererLock(): void {
   const isPlaying = s.phase === 'playing' && s.match?.result.status === 'playing';
   const myTurn = s.myColor !== null && s.turn === s.myColor;
   rendererRef?.setInteractionLocked(
-    !isPlaying || !myTurn || s.isAnimating || s.isSubmittingMove,
+    !isPlaying || !myTurn || s.isAnimating || s.isResetAnimating || s.isSubmittingMove,
   );
 }
 
@@ -738,12 +770,19 @@ function resetLocalBoardState(): void {
   onlineIdGrid = new Array(90).fill(null);
   localPly = -1;
   localRound = 1;
+  localTurnObservedAtMs = null;
+  localTurnObservedForPly = -1;
+  localRematchDeadlineMs = null;
   timeoutClaimedForPly = -1;
   opponentNameFetchedForUid = null;
   peerTracker = null;
   peerTrackerRoomId = null;
   stopRematchCountdown();
   clearCaptureFlightTimers();
+  if (resetAnimSafetyTimer) {
+    clearTimeout(resetAnimSafetyTimer);
+    resetAnimSafetyTimer = null;
+  }
   if (revealBannerTimer) {
     clearTimeout(revealBannerTimer);
     revealBannerTimer = null;
@@ -1164,6 +1203,87 @@ function applyIncrementalMatchUpdate(match: MatchDoc): void {
   );
 }
 
+function syncRematchWithAnimation(match: MatchDoc, myColor: Color | null): void {
+  if (animSafetyTimer) {
+    clearTimeout(animSafetyTimer);
+    animSafetyTimer = null;
+  }
+  if (resetAnimSafetyTimer) {
+    clearTimeout(resetAnimSafetyTimer);
+    resetAnimSafetyTimer = null;
+  }
+  clearCaptureFlightTimers();
+
+  const gameMode = resolveOnlineGameMode(match.gameMode ?? useOnlineStore.getState().room?.gameMode);
+  const turn = onlineColorToRuleColor(match.currentTurn);
+
+  let nextItems: RenderPieceItem[] = [];
+  if (gameMode === 'banqi') {
+    onlineGame = null;
+    onlineIdGrid = new Array(90).fill(null);
+    try {
+      onlineBanqiGame = deserializeBanqiGame(match.board);
+    } catch {
+      hardSyncFromMatch(match);
+      return;
+    }
+    localPly = match.ply;
+    nextItems = toBanqiRenderItems(onlineBanqiGame);
+  } else {
+    onlineBanqiGame = null;
+    onlineGame = new XiangqiGame(match.board);
+    onlineIdGrid = buildXiangqiIdGrid(onlineGame.getPosition().board);
+    localPly = match.ply;
+    nextItems = toRenderItems(onlineGame.getPosition().board, onlineIdGrid);
+  }
+
+  localTurnObservedForPly = match.ply;
+  localTurnObservedAtMs = Date.now();
+
+  if (!rendererRef) {
+    useOnlineStore.setState({
+      turn,
+      isAnimating: false,
+      isResetAnimating: false,
+    });
+    syncCheckMarkers();
+    updateRendererLock();
+    return;
+  }
+
+  useOnlineStore.setState({
+    turn,
+    isAnimating: false,
+    isResetAnimating: true,
+  });
+  updateRendererLock();
+
+  let done = false;
+  const finishReset = () => {
+    if (done) return;
+    done = true;
+    if (resetAnimSafetyTimer) {
+      clearTimeout(resetAnimSafetyTimer);
+      resetAnimSafetyTimer = null;
+    }
+    useOnlineStore.setState({ isResetAnimating: false });
+    syncCheckMarkers();
+    updateRendererLock();
+  };
+
+  resetAnimSafetyTimer = setTimeout(finishReset, 1800);
+
+  rendererRef.playShuffleResetAnimation(nextItems, {
+    mode: gameMode,
+    nextPerspective: myColor ?? 'w',
+    onShuffleStart: () => {
+      syncSoundEnabled();
+      soundManager.playShuffle();
+    },
+    onComplete: finishReset,
+  });
+}
+
 function handleMatchSnapshot(match: MatchDoc | null): void {
   const s = useOnlineStore.getState();
   if (!s.active || !s.uid) return;
@@ -1193,10 +1313,21 @@ function handleMatchSnapshot(match: MatchDoc | null): void {
     stopRematchCountdown();
     localRound = incomingRound;
     localPly = -1;
+    localRematchDeadlineMs = null;
     timeoutClaimedForPly = -1;
     lastSeenChatCount = 0;
     chatInitialized = false;
     useOnlineStore.setState({
+      selectedSquare: null,
+      legalMovesForSelected: [],
+      inCheck: false,
+      checkingSquares: [],
+      capturedByRed: [],
+      capturedByBlack: [],
+      activeCaptureFlight: null,
+      pendingCaptureTray: null,
+      justArrivedTray: null,
+      revealBannerText: null,
       moveHistory: [],
       finishedSnapshot: null,
       rematchCountdownSec: 0,
@@ -1215,17 +1346,27 @@ function handleMatchSnapshot(match: MatchDoc | null): void {
   }
 
   const phase: OnlinePhase = match.result.status === 'playing' ? 'playing' : 'finished';
+  const prevResult = s.match?.result.status;
+  const now = Date.now();
+
+  if (phase === 'playing' && match.ply !== localTurnObservedForPly) {
+    localTurnObservedForPly = match.ply;
+    localTurnObservedAtMs = now;
+  }
+
   const room = s.room;
   const tc = room?.timeControl ?? ONLINE_TIME_PRESETS['15m_0s'].timeControl;
+  const turnOverride =
+    localTurnObservedForPly === match.ply ? localTurnObservedAtMs : null;
   const clockSnapshot = computeLiveOnlineClock(
     match.clock,
     match.currentTurn,
     tc,
     phase === 'playing',
-    Date.now(),
+    now,
+    turnOverride,
   );
 
-  const prevResult = s.match?.result.status;
   const updatedRoom: RoomDoc | null = room
     ? {
         ...room,
@@ -1235,10 +1376,21 @@ function handleMatchSnapshot(match: MatchDoc | null): void {
       }
     : null;
 
+  if (phase === 'finished') {
+    if (prevResult === 'playing' || localRematchDeadlineMs === null) {
+      localRematchDeadlineMs = now + REMATCH_TIMEOUT_MS;
+    }
+    if (updatedRoom?.rematchRequestedBy) {
+      localRematchDeadlineMs = Math.max(localRematchDeadlineMs ?? 0, now + 30_000);
+    }
+  } else {
+    localRematchDeadlineMs = null;
+  }
+
   const expiresAt =
-    typeof updatedRoom?.rematchExpiresAt === 'number'
+    typeof updatedRoom?.rematchExpiresAt === 'number' && updatedRoom.rematchExpiresAt > 0
       ? updatedRoom.rematchExpiresAt
-      : match.updatedAt + REMATCH_TIMEOUT_MS;
+      : localRematchDeadlineMs;
 
   useOnlineStore.setState({
     match,
@@ -1257,7 +1409,9 @@ function handleMatchSnapshot(match: MatchDoc | null): void {
 
   maybeLoadOpponentName(match, s.uid);
 
-  if (isRematchReset || localPly < 0 || match.ply > localPly + 1 || match.ply < localPly) {
+  if (isRematchReset) {
+    syncRematchWithAnimation(match, myColor);
+  } else if (localPly < 0 || match.ply > localPly + 1 || match.ply < localPly) {
     hardSyncFromMatch(match);
   } else if (match.ply === localPly + 1) {
     notePeerActivity();
@@ -1399,7 +1553,10 @@ function ensureRoomSubscription(roomId: string): void {
           : {}),
       });
 
-      if (room.status === 'finished' && typeof room.rematchExpiresAt === 'number') {
+      if (room.status === 'finished') {
+        if (room.rematchRequestedBy) {
+          localRematchDeadlineMs = Math.max(localRematchDeadlineMs ?? 0, Date.now() + 30_000);
+        }
         startRematchCountdown(room.rematchExpiresAt);
       }
 
@@ -1481,6 +1638,7 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => ({
   hostAwayBannerVisible: false,
 
   isAnimating: false,
+  isResetAnimating: false,
   isSubmittingMove: false,
   loading: false,
   warningAlert: null,
@@ -1777,9 +1935,14 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => ({
     }
 
     if (opts?.returnToLobby) {
+      const lastMode = resolveOnlineGameMode(
+        get().match?.gameMode ?? get().finishedSnapshot?.match.gameMode ?? room?.gameMode,
+      );
       set({
         active: true,
         phase: 'lobby',
+        initialTab: 'create',
+        initialGameMode: lastMode,
         roomId: null,
         room: null,
         match: null,
@@ -1797,6 +1960,8 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => ({
         confirmResignOpen: false,
         confirmKickOpen: false,
         loading: false,
+        isResetAnimating: false,
+        revealBannerText: null,
         finishedSnapshot: null,
         rematchCountdownSec: 0,
         roomCleanedUp: false,
@@ -1918,6 +2083,7 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => ({
       s.phase !== 'playing' ||
       s.match?.result.status !== 'playing' ||
       s.isAnimating ||
+      s.isResetAnimating ||
       s.isSubmittingMove ||
       s.myColor === null ||
       s.turn !== s.myColor
@@ -2019,6 +2185,7 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => ({
       s.phase !== 'playing' ||
       s.match.result.status !== 'playing' ||
       s.isAnimating ||
+      s.isResetAnimating ||
       s.isSubmittingMove
     ) {
       return;
@@ -2048,6 +2215,10 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => ({
     }
 
     const expectedPly = s.match.ply;
+    const clientElapsedMs =
+      localTurnObservedForPly === expectedPly && localTurnObservedAtMs !== null
+        ? Math.max(0, Date.now() - localTurnObservedAtMs)
+        : undefined;
     set({
       isSubmittingMove: true,
       selectedSquare: null,
@@ -2057,7 +2228,7 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => ({
     rendererRef?.setSelection(null, [], () => false);
     updateRendererLock();
 
-    void submitOnlineMove(s.roomId, s.uid, expectedPly, move, s.room.timeControl)
+    void submitOnlineMove(s.roomId, s.uid, expectedPly, move, s.room.timeControl, clientElapsedMs)
       .then(({ match }) => {
         set({ isSubmittingMove: false });
         if (s.roomId && s.room && s.uid) {
@@ -2238,6 +2409,54 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => ({
     if (!roomId || roomCleanedUp) return;
     markRoomCleanedUpLocally();
     await cleanupFinishedRoomData(roomId);
+  },
+
+  async quickCreateNewRoomAfterFinish() {
+    const s = get();
+    const prevRoom = s.room ?? s.finishedSnapshot?.room ?? null;
+    const prevMatch = s.match ?? s.finishedSnapshot?.match ?? null;
+    const gameMode = resolveOnlineGameMode(prevMatch?.gameMode ?? prevRoom?.gameMode);
+    const hostColor: OnlineColor = prevRoom?.hostColor ?? 'red';
+    const timeControl = prevRoom?.timeControl ?? ONLINE_TIME_PRESETS['15m_0s'].timeControl;
+
+    clearAllSubscriptions();
+    stopClockTicker();
+    stopPresenceLifecycle();
+    stopRematchCountdown();
+    saveSessionRoomId(null);
+    clearRoomQueryParam();
+    resetLocalBoardState();
+
+    set({
+      active: true,
+      phase: 'lobby',
+      initialTab: 'create',
+      initialGameMode: gameMode,
+      roomId: null,
+      room: null,
+      match: null,
+      myColor: null,
+      moveHistory: [],
+      capturedByRed: [],
+      capturedByBlack: [],
+      chatMessages: [],
+      unreadChatCount: 0,
+      chatOpen: false,
+      peerDisconnected: false,
+      peerDisconnectReason: null,
+      errorMessage: null,
+      connectionLost: false,
+      confirmResignOpen: false,
+      confirmKickOpen: false,
+      isResetAnimating: false,
+      revealBannerText: null,
+      finishedSnapshot: null,
+      rematchCountdownSec: 0,
+      roomCleanedUp: false,
+      rematchBusy: false,
+    });
+
+    await get().createNewRoom({ hostColor, timeControl, gameMode });
   },
 }));
 

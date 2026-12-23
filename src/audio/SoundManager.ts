@@ -96,6 +96,34 @@ export class SoundManager {
     this.playWoodTap(380, 620, 0.09, 0.22);
   }
 
+  playShuffle(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const taps = [
+      { offset: 0, freqStart: 360, freqEnd: 205, gain: 0.1 },
+      { offset: 0.115, freqStart: 430, freqEnd: 245, gain: 0.12 },
+      { offset: 0.24, freqStart: 340, freqEnd: 190, gain: 0.11 },
+      { offset: 0.365, freqStart: 470, freqEnd: 265, gain: 0.12 },
+      { offset: 0.495, freqStart: 390, freqEnd: 220, gain: 0.1 },
+    ];
+    for (const tap of taps) {
+      const t = now + tap.offset;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(tap.freqStart, t);
+      osc.frequency.exponentialRampToValueAtTime(tap.freqEnd, t + 0.065);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(tap.gain, t + 0.006);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.07);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.08);
+    }
+  }
+
   playCheck(): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
