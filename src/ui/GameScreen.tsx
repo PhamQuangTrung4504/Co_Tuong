@@ -33,7 +33,6 @@ import {
   IconWarning,
 } from './Icons';
 import { MoveHistory } from './MoveHistory';
-import { SceneryBackdrop } from './SceneryBackdrop';
 
 type MobileDrawer = 'none' | 'history' | 'more';
 
@@ -322,8 +321,6 @@ export function GameScreen() {
 
   return (
     <div className={styles.pageRoot}>
-      <SceneryBackdrop />
-
       <div className={styles.layout} data-testid="game-screen">
         {/* Opponent Arena Plaque */}
         <header

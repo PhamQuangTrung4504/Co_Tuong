@@ -25,7 +25,6 @@ import {
   IconWifi,
 } from './Icons';
 import styles from './OnlineLobbyScreen.module.css';
-import { SceneryBackdrop } from './SceneryBackdrop';
 
 export function OnlineLobbyScreen() {
   const phase = useOnlineStore((s) => s.phase);
@@ -106,8 +105,6 @@ export function OnlineLobbyScreen() {
 
   return (
     <div className={styles.screen} data-testid="online-lobby-screen">
-      <SceneryBackdrop />
-
       <div className={styles.card}>
         <header className={styles.header}>
           <button

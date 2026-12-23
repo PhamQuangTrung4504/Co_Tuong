@@ -41,7 +41,6 @@ import {
 import { MoveHistory } from './MoveHistory';
 import { OnlineChatPanel } from './OnlineChatPanel';
 import onlineStyles from './OnlineGameScreen.module.css';
-import { SceneryBackdrop } from './SceneryBackdrop';
 
 type MobileDrawer = 'none' | 'history' | 'chat' | 'more';
 type DesktopSideTab = 'history' | 'chat';
@@ -452,8 +451,6 @@ export function OnlineGameScreen() {
 
   return (
     <div className={styles.pageRoot}>
-      <SceneryBackdrop />
-
       <div className={styles.layout} data-testid="online-game-screen">
         {/* Opponent Arena Plaque */}
         <header

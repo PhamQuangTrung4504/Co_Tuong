@@ -9,7 +9,6 @@ import { useGameStore } from '../state/gameStore';
 import btn from './GameButton.module.css';
 import { IconBook, IconCheck, IconClock, IconPlay, IconSettings, IconUsers } from './Icons';
 import styles from './ModeSelectScreen.module.css';
-import { SceneryBackdrop } from './SceneryBackdrop';
 
 interface ModeCardProps {
   mode: GameMode;
@@ -99,8 +98,6 @@ export function ModeSelectScreen() {
 
   return (
     <div className={styles.screen}>
-      <SceneryBackdrop />
-
       <div className={styles.inner}>
         <header className={styles.header}>
           <div className={styles.brand}>

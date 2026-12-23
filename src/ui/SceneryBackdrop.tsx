@@ -7,12 +7,14 @@ import styles from './SceneryBackdrop.module.css';
  */
 export function SceneryBackdrop() {
   return (
-    <div className={styles.scenery} aria-hidden="true">
+    <div className={styles.scenery} aria-hidden="true" data-testid="scenery-backdrop">
       <img
         src={SCENERY_ASSET_URLS.courtyardBg}
         alt=""
         className={styles.painting}
         decoding="async"
+        draggable={false}
+        data-testid="scenery-painting"
       />
       <div className={styles.edgeFrame} />
     </div>

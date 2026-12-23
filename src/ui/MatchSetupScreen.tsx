@@ -8,7 +8,6 @@ import { useGameStore } from '../state/gameStore';
 import btn from './GameButton.module.css';
 import { IconArrowLeft, IconPlay, IconUsers } from './Icons';
 import styles from './MatchSetupScreen.module.css';
-import { SceneryBackdrop } from './SceneryBackdrop';
 
 export function MatchSetupScreen() {
   const pendingMode = useGameStore((s) => s.pendingMode);
@@ -28,7 +27,6 @@ export function MatchSetupScreen() {
 
   return (
     <div className={styles.screen} data-testid="match-setup-screen">
-      <SceneryBackdrop />
       <div className={styles.card}>
         <header className={styles.header}>
           <button

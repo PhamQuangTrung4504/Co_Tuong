@@ -9,6 +9,7 @@ import { ModeSelectScreen } from './ui/ModeSelectScreen';
 import { OnlineGameScreen } from './ui/OnlineGameScreen';
 import { OnlineLobbyScreen } from './ui/OnlineLobbyScreen';
 import { RulesModal } from './ui/RulesModal';
+import { SceneryBackdrop } from './ui/SceneryBackdrop';
 
 export function App() {
   const screen = useGameStore((s) => s.screen);
@@ -24,6 +25,8 @@ export function App() {
 
   return (
     <>
+      <SceneryBackdrop />
+
       {noticeToast ? (
         <div
           role="alert"
