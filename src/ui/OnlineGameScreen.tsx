@@ -6,6 +6,7 @@ import {
   buildInviteUrl,
   formatMatchResultReason,
   formatOnlineTimeControlLabel,
+  resolveOnlineGameMode,
 } from '../online/types';
 import { BoardRenderer3D } from '../renderer/BoardRenderer3D';
 import { oppositeColor } from '../rules/types';
@@ -112,6 +113,7 @@ export function OnlineGameScreen() {
   const pendingCaptureTray = useOnlineStore((s) => s.pendingCaptureTray);
   const justArrivedTray = useOnlineStore((s) => s.justArrivedTray);
   const hoveredPieceTooltip = useOnlineStore((s) => s.hoveredPieceTooltip);
+  const revealBannerText = useOnlineStore((s) => s.revealBannerText);
   const warningAlert = useOnlineStore((s) => s.warningAlert);
   const errorMessage = useOnlineStore((s) => s.errorMessage);
   const connectionLost = useOnlineStore((s) => s.connectionLost);
@@ -285,6 +287,8 @@ export function OnlineGameScreen() {
   const effectiveMatch = match ?? finishedSnapshot?.match ?? null;
   const effectiveRoom = room ?? finishedSnapshot?.room ?? null;
   const effectiveMatchMyColor = myColor ?? finishedSnapshot?.myColor ?? null;
+  const gameMode = resolveOnlineGameMode(effectiveMatch?.gameMode ?? effectiveRoom?.gameMode);
+  const isBanqiOnline = gameMode === 'banqi';
   const resultSummary =
     effectiveMatch && effectiveMatch.result.status !== 'playing'
       ? getOnlineResultSummary(effectiveMatch, effectiveMatchMyColor)
@@ -377,7 +381,7 @@ export function OnlineGameScreen() {
         <button
           type="button"
           className={`${btn.btn} ${btn.sm} ${btn.secondary} ${styles.utilBtn}`}
-          onClick={() => openModalExclusive(() => setRulesOpen(true))}
+          onClick={() => openModalExclusive(() => setRulesOpen(true, isBanqiOnline ? 'banqi' : 'start'))}
           data-testid="online-rules-btn"
         >
           <IconBook size={14} />
@@ -637,6 +641,12 @@ export function OnlineGameScreen() {
             </div>
           ) : null}
 
+          {revealBannerText && isPlaying ? (
+            <div className={styles.revealToast} role="status" data-testid="online-reveal-toast">
+              {revealBannerText}
+            </div>
+          ) : null}
+
           {hoveredPieceTooltip ? (
             <div
               className={styles.pieceTooltip}
@@ -646,6 +656,7 @@ export function OnlineGameScreen() {
               }}
             >
               <strong>{hoveredPieceTooltip.label}</strong>
+              {hoveredPieceTooltip.sublabel ? <small>{hoveredPieceTooltip.sublabel}</small> : null}
             </div>
           ) : null}
         </div>
@@ -675,7 +686,9 @@ export function OnlineGameScreen() {
                     {isSubmittingMove ? 'Đang gửi…' : 'Lượt của bạn'}
                   </span>
                 ) : (
-                  <span className={styles.statusIdle}>Cờ Tướng Online · Trực tiếp</span>
+                  <span className={styles.statusIdle} data-testid="online-mode-status">
+                    {isBanqiOnline ? 'Cờ Úp Online · Trực tiếp' : 'Cờ Tướng Online · Trực tiếp'}
+                  </span>
                 )}
               </div>
             </div>
@@ -704,7 +717,7 @@ export function OnlineGameScreen() {
         <aside className={styles.sidebar}>
           <div className={styles.sideHeader}>
             <div className={styles.sideModeMeta}>
-              <div className={styles.sideMode}>Online 1vs1</div>
+              <div className={styles.sideMode}>{isBanqiOnline ? 'Cờ Úp Online' : 'Online 1vs1'}</div>
               <div className={styles.sideSub}>Phòng: {roomId ?? '---'}</div>
             </div>
             <button

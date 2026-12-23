@@ -9,10 +9,18 @@ import {
   writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
+import type { BanqiMoveRecord } from '../rules/banqi/types';
 import type { Move } from '../rules/types';
 import { START_FEN } from '../rules/xiangqi/board';
 import { XiangqiGame } from '../rules/xiangqi/game';
 import type { XiangqiMoveRecord } from '../rules/xiangqi/rules';
+import {
+  computeBanqiPositionHash,
+  createInitialBanqiMatchBoard,
+  deserializeBanqiGame,
+  sanitizeForFirestore,
+  serializeBanqiGame,
+} from './banqiCodec';
 import {
   ensureAnonymousAuth,
   firebaseConfig,
@@ -31,11 +39,13 @@ import {
   normalizeRoomCode,
   onlineColorToRuleColor,
   REMATCH_TIMEOUT_MS,
+  resolveOnlineGameMode,
   STALE_SEEN_MS,
   type ChatDoc,
   type ChatMessage,
   type MatchDoc,
   type OnlineColor,
+  type OnlineGameMode,
   type OnlineTimeControl,
   type RoomDoc,
   type RoomStatus,
@@ -99,18 +109,21 @@ export async function createRoom(opts: {
   hostColor: OnlineColor;
   timeControl: OnlineTimeControl;
   displayName: string;
+  gameMode?: OnlineGameMode;
 }): Promise<{ roomId: string; uid: string; displayName: string; room: RoomDoc }> {
   const { uid, displayName } = await ensureAnonymousAuth(opts.displayName);
   const db = getOnlineDb();
+  const gameMode = resolveOnlineGameMode(opts.gameMode);
 
   for (let attempt = 0; attempt < 5; attempt++) {
     const roomId = generateRoomCode(6);
     const roomRef = doc(db, 'rooms', roomId);
     const now = Date.now();
-    const roomData: RoomDoc = {
+    const roomData: RoomDoc = sanitizeForFirestore({
       hostUid: uid,
       guestUid: null,
       status: 'waiting',
+      gameMode,
       hostColor: opts.hostColor,
       timeControl: {
         initialMs: Math.max(0, Math.floor(opts.timeControl.initialMs)),
@@ -128,7 +141,7 @@ export async function createRoom(opts: {
       round: 1,
       rematchRequestedBy: null,
       rematchExpiresAt: null,
-    };
+    });
 
     const created = await runTransaction(db, async (tx) => {
       const snap = await tx.get(roomRef);
@@ -218,12 +231,25 @@ export async function joinRoom(
       };
     }
 
-    const initialGame = new XiangqiGame(START_FEN);
+    const gameMode = resolveOnlineGameMode(room.gameMode);
+    let initialBoard: string;
+    let initialPositionHash: string;
+    if (gameMode === 'banqi') {
+      const fresh = createInitialBanqiMatchBoard();
+      initialBoard = fresh.board;
+      initialPositionHash = fresh.positionHash;
+    } else {
+      const initialGame = new XiangqiGame(START_FEN);
+      initialBoard = initialGame.fen;
+      initialPositionHash = initialGame.zobrist.toString(16);
+    }
+
     const redUid = room.hostColor === 'red' ? room.hostUid : uid;
     const blackUid = room.hostColor === 'red' ? uid : room.hostUid;
 
     const updatedRoom: RoomDoc = {
       ...room,
+      gameMode,
       guestUid: uid,
       status: 'playing',
       guestLastSeenAt: now,
@@ -231,16 +257,17 @@ export async function joinRoom(
       guestLeftAt: null,
     };
 
-    const initialMatch: MatchDoc = {
+    const initialMatch: MatchDoc = sanitizeForFirestore({
       hostUid: room.hostUid,
       guestUid: uid,
       redUid,
       blackUid,
-      board: initialGame.fen,
+      gameMode,
+      board: initialBoard,
       currentTurn: 'red',
       ply: 0,
       lastMove: null,
-      positionHash: initialGame.zobrist.toString(16),
+      positionHash: initialPositionHash,
       clock: {
         redRemainingMs: room.timeControl.initialMs,
         blackRemainingMs: room.timeControl.initialMs,
@@ -250,7 +277,7 @@ export async function joinRoom(
       result: { status: 'playing' },
       updatedAt: now,
       round: typeof room.round === 'number' ? room.round : 1,
-    };
+    });
 
     const initialChat: ChatDoc = {
       hostUid: room.hostUid,
@@ -497,16 +524,28 @@ export async function acceptRematch(roomId: string, uid: string): Promise<MatchD
     }
 
     const now = Date.now();
-    const initialGame = new XiangqiGame();
+    const gameMode = resolveOnlineGameMode(match.gameMode ?? room.gameMode);
+    let nextPositionHash: string;
+    let nextBoardOverride: string | undefined;
+    if (gameMode === 'banqi') {
+      const fresh = createInitialBanqiMatchBoard();
+      nextPositionHash = fresh.positionHash;
+      nextBoardOverride = fresh.board;
+    } else {
+      const initialGame = new XiangqiGame();
+      nextPositionHash = initialGame.zobrist.toString(16);
+      nextBoardOverride = undefined;
+    }
     const { nextMatch, nextRoomPatch } = computeRematchState(
       match,
       room,
-      initialGame.zobrist.toString(16),
+      nextPositionHash,
       now,
+      nextBoardOverride,
     );
 
-    tx.set(matchRef, nextMatch);
-    tx.update(roomRef, nextRoomPatch);
+    tx.set(matchRef, sanitizeForFirestore(nextMatch));
+    tx.update(roomRef, sanitizeForFirestore(nextRoomPatch));
     tx.set(chatRef, {
       hostUid: room.hostUid,
       guestUid: match.guestUid,
@@ -664,7 +703,11 @@ export async function submitOnlineMove(
   expectedPly: number,
   move: Move,
   timeControl: OnlineTimeControl,
-): Promise<{ match: MatchDoc; record: XiangqiMoveRecord | null; timedOut: boolean }> {
+): Promise<{
+  match: MatchDoc;
+  record: XiangqiMoveRecord | BanqiMoveRecord | null;
+  timedOut: boolean;
+}> {
   const db = getOnlineDb();
   const matchRef = doc(db, 'matches', roomId);
   const roomRef = doc(db, 'rooms', roomId);
@@ -689,10 +732,19 @@ export async function submitOnlineMove(
       throw new OnlineError('NOT_YOUR_TURN', 'Chưa đến lượt đi của bạn.');
     }
 
-    const game = new XiangqiGame(current.board);
+    const gameMode = resolveOnlineGameMode(current.gameMode);
     const ruleTurn = onlineColorToRuleColor(current.currentTurn);
-    if (game.turn !== ruleTurn || !game.isLegal(move)) {
-      throw new OnlineError('ILLEGAL_MOVE', 'Nước đi không hợp lệ.');
+    const banqiGame = gameMode === 'banqi' ? deserializeBanqiGame(current.board) : null;
+    const xiangqiGame = gameMode === 'xiangqi' ? new XiangqiGame(current.board) : null;
+
+    if (banqiGame) {
+      if (banqiGame.currentTurn !== ruleTurn || !banqiGame.isLegal(move)) {
+        throw new OnlineError('ILLEGAL_MOVE', 'Nước đi không hợp lệ.');
+      }
+    } else if (xiangqiGame) {
+      if (xiangqiGame.turn !== ruleTurn || !xiangqiGame.isLegal(move)) {
+        throw new OnlineError('ILLEGAL_MOVE', 'Nước đi không hợp lệ.');
+      }
     }
 
     const now = Date.now();
@@ -760,41 +812,68 @@ export async function submitOnlineMove(
       }
     }
 
-    const record = game.move(move);
-    const status = game.status();
-    const result = mapXiangqiStatusToMatchResult(status);
     const nextTurn: OnlineColor = current.currentTurn === 'red' ? 'black' : 'red';
-    const lastMove = buildLastMovePayload(record.ucci, record.captured?.type);
+    let nextBoard: string;
+    let nextPositionHash: string;
+    let lastMove: ReturnType<typeof buildLastMovePayload>;
+    let result: ReturnType<typeof mapXiangqiStatusToMatchResult>;
+    let record: XiangqiMoveRecord | BanqiMoveRecord;
+
+    if (banqiGame) {
+      const bRec = banqiGame.move(move);
+      record = bRec;
+      result = mapXiangqiStatusToMatchResult(banqiGame.status());
+      nextBoard = serializeBanqiGame(banqiGame);
+      nextPositionHash = computeBanqiPositionHash(banqiGame);
+      lastMove = buildLastMovePayload(bRec.ucci, bRec.captured?.actualType, {
+        flipped: bRec.wasHiddenMove,
+        revealedType: bRec.revealedType,
+        capturedWasHidden: bRec.captured?.wasHidden,
+        capturedActualType: bRec.captured?.actualType,
+      });
+    } else {
+      const xRec = xiangqiGame!.move(move);
+      record = xRec;
+      result = mapXiangqiStatusToMatchResult(xiangqiGame!.status());
+      nextBoard = xRec.fenAfter;
+      nextPositionHash = xRec.zobristAfter.toString(16);
+      lastMove = buildLastMovePayload(xRec.ucci, xRec.captured?.type);
+    }
+
     const clock = {
       redRemainingMs: Math.max(0, Math.floor(redRemainingMs)),
       blackRemainingMs: Math.max(0, Math.floor(blackRemainingMs)),
       turnStartedAt: now,
     };
 
-    const nextMatch: MatchDoc = {
+    const nextMatch: MatchDoc = sanitizeForFirestore({
       ...current,
-      board: record.fenAfter,
+      gameMode,
+      board: nextBoard,
       currentTurn: nextTurn,
       ply: current.ply + 1,
       lastMove,
-      positionHash: record.zobristAfter.toString(16),
+      positionHash: nextPositionHash,
       clock,
       drawOfferBy: null,
       result,
       updatedAt: now,
-    };
-
-    tx.update(matchRef, {
-      board: nextMatch.board,
-      currentTurn: nextMatch.currentTurn,
-      ply: nextMatch.ply,
-      lastMove: nextMatch.lastMove,
-      positionHash: nextMatch.positionHash,
-      clock: nextMatch.clock,
-      drawOfferBy: null,
-      result: nextMatch.result,
-      updatedAt: nextMatch.updatedAt,
     });
+
+    tx.update(
+      matchRef,
+      sanitizeForFirestore({
+        board: nextMatch.board,
+        currentTurn: nextMatch.currentTurn,
+        ply: nextMatch.ply,
+        lastMove: nextMatch.lastMove,
+        positionHash: nextMatch.positionHash,
+        clock: nextMatch.clock,
+        drawOfferBy: null,
+        result: nextMatch.result,
+        updatedAt: nextMatch.updatedAt,
+      }),
+    );
 
     if (result.status !== 'playing') {
       tx.update(roomRef, {

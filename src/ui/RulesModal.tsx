@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useGameStore } from '../state/gameStore';
 import btn from './GameButton.module.css';
 import { IconBook, IconClose } from './Icons';
@@ -229,12 +229,53 @@ const RULE_SECTIONS: ReadonlyArray<RuleSection> = [
       </>
     ),
   },
+  {
+    id: 'banqi',
+    title: '13. Luật Cờ Úp (Việt Nam)',
+    content: (
+      <>
+        <p>
+          <strong>Bố trí ban đầu:</strong> Chỉ hai quân <strong>Tướng</strong> được lật ngửa tại
+          Cửu cung. 30 quân còn lại của hai bên được xáo trộn ngẫu nhiên bằng thuật toán Fisher-Yates
+          và úp mặt (<code>隱</code>) tại 15 vị trí truyền thống mỗi bên.
+        </p>
+        <ul>
+          <li>
+            <strong>Nước đi đầu tiên của quân úp:</strong> Bắt buộc đi theo đúng luật của{' '}
+            <em>vị trí xuất phát</em> (ví dụ quân nằm ở ô Mã đi như Mã và chịu cản chân Mã). Ngay
+            sau khi hoàn thành nước đi, quân đó sẽ lật ngửa để lộ danh tính thật.
+          </li>
+          <li>
+            <strong>Sau khi đã mở:</strong> Quân di chuyển theo đúng danh tính thật. Đặc biệt theo
+            luật Việt Nam, <strong>Sĩ và Tượng đã mở được phép qua sông</strong> (Tượng vẫn tuân thủ
+            cản mắt Tượng).
+          </li>
+          <li>
+            <strong>Ăn quân úp:</strong> Được phép ăn quân úp đối phương; danh tính thật của quân
+            bị bắt sẽ được công khai ngay ở khay quân đã bắt và trong lịch sử nước đi.
+          </li>
+          <li>
+            <strong>Bảo mật &amp; Công bằng Online:</strong> Danh tính các quân chưa lật tuyệt đối
+            không hiển thị trên giao diện hay tooltip. Khi <strong>Chơi tiếp (Tái đấu)</strong>, hệ
+            thống đổi màu quân và xáo trộn một bàn Cờ Úp mới hoàn toàn.
+          </li>
+        </ul>
+      </>
+    ),
+  },
 ];
 
 export function RulesModal() {
   const rulesOpen = useGameStore((s) => s.rulesOpen);
+  const rulesSection = useGameStore((s) => s.rulesSection);
   const setRulesOpen = useGameStore((s) => s.setRulesOpen);
   const [activeId, setActiveId] = useState<string>('start');
+
+  useEffect(() => {
+    if (rulesOpen) {
+      setActiveId(rulesSection ?? 'start');
+    }
+  }, [rulesOpen, rulesSection]);
 
   if (!rulesOpen) return null;
 

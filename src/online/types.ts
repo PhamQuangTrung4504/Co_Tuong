@@ -2,10 +2,16 @@ import type { Color, GameStatus, PieceType } from '../rules/types';
 import { parseFen, START_FEN } from '../rules/xiangqi/board';
 import type { CapturedTrayItem } from '../state/gameStore';
 import type { ClockSnapshot } from '../timer/GameClock';
+import { createInitialBanqiMatchBoard } from './banqiCodec';
 
+export type OnlineGameMode = 'xiangqi' | 'banqi';
 export type OnlineColor = 'red' | 'black';
 export type RoomStatus = 'waiting' | 'playing' | 'finished' | 'closed';
 export type MatchResultStatus = 'playing' | 'red_win' | 'black_win' | 'draw';
+
+export function resolveOnlineGameMode(mode?: string | null): OnlineGameMode {
+  return mode === 'banqi' ? 'banqi' : 'xiangqi';
+}
 
 export interface UserDoc {
   displayName: string;
@@ -21,6 +27,7 @@ export interface RoomDoc {
   hostUid: string;
   guestUid: string | null;
   status: RoomStatus;
+  gameMode?: OnlineGameMode;
   hostColor: OnlineColor;
   timeControl: OnlineTimeControl;
   createdAt: number;
@@ -69,6 +76,10 @@ export interface MatchLastMove {
   from: string;
   to: string;
   captured?: string;
+  flipped?: boolean;
+  revealedType?: PieceType;
+  capturedWasHidden?: boolean;
+  capturedActualType?: PieceType;
 }
 
 export interface MatchClock {
@@ -87,6 +98,7 @@ export interface MatchDoc {
   guestUid: string;
   redUid: string;
   blackUid: string;
+  gameMode?: OnlineGameMode;
   board: string;
   currentTurn: OnlineColor;
   ply: number;
@@ -298,6 +310,12 @@ export function computeLiveOnlineClock(
 export function buildLastMovePayload(
   ucci: string,
   capturedType?: PieceType | null,
+  banqiMeta?: {
+    flipped?: boolean;
+    revealedType?: PieceType | null;
+    capturedWasHidden?: boolean;
+    capturedActualType?: PieceType | null;
+  },
 ): MatchLastMove {
   const clean = ucci.trim().toLowerCase();
   const payload: MatchLastMove = {
@@ -306,6 +324,20 @@ export function buildLastMovePayload(
   };
   if (capturedType) {
     payload.captured = capturedType;
+  }
+  if (banqiMeta) {
+    if (banqiMeta.flipped === true) {
+      payload.flipped = true;
+    }
+    if (banqiMeta.revealedType) {
+      payload.revealedType = banqiMeta.revealedType;
+    }
+    if (banqiMeta.capturedWasHidden === true) {
+      payload.capturedWasHidden = true;
+    }
+    if (banqiMeta.capturedActualType) {
+      payload.capturedActualType = banqiMeta.capturedActualType;
+    }
   }
   return payload;
 }
@@ -349,12 +381,15 @@ export function formatMatchResultReason(reason?: string): string {
     case 'timeout-total':
     case 'timeout-turn':
       return 'Hết giờ thi đấu';
+    case 'sixty-move':
     case 'sixty-move-draw':
       return 'Hòa theo luật 60 nước không ăn quân';
     case 'insufficient-material':
       return 'Hòa do không đủ lực chiếu bí';
+    case 'repetition':
     case 'repetition-draw':
       return 'Hòa do lặp nước 3 lần';
+    case 'perpetual-check':
     case 'perpetual-check-loss':
       return 'Thua do chiếu dai phạm luật';
     case 'perpetual-chase-loss':
@@ -544,6 +579,7 @@ export function computeRematchState(
   currentRoom: RoomDoc,
   positionHash: string,
   nowMs: number,
+  nextBoardOverride?: string,
 ): { nextMatch: MatchDoc; nextRoomPatch: Partial<RoomDoc> } {
   const prevRound =
     typeof currentMatch.round === 'number' && Number.isFinite(currentMatch.round)
@@ -556,17 +592,35 @@ export function computeRematchState(
   const nextBlackUid = currentMatch.redUid;
   const nextHostColor: OnlineColor =
     nextRedUid === currentRoom.hostUid ? 'red' : 'black';
+  const gameMode = resolveOnlineGameMode(currentMatch.gameMode ?? currentRoom.gameMode);
+
+  let nextBoard: string;
+  let nextPositionHash: string;
+  if (gameMode === 'banqi') {
+    if (nextBoardOverride !== undefined) {
+      nextBoard = nextBoardOverride;
+      nextPositionHash = positionHash;
+    } else {
+      const fresh = createInitialBanqiMatchBoard();
+      nextBoard = fresh.board;
+      nextPositionHash = fresh.positionHash;
+    }
+  } else {
+    nextBoard = nextBoardOverride ?? START_FEN;
+    nextPositionHash = positionHash;
+  }
 
   const nextMatch: MatchDoc = {
     hostUid: currentRoom.hostUid,
     guestUid: currentMatch.guestUid,
     redUid: nextRedUid,
     blackUid: nextBlackUid,
-    board: START_FEN,
+    gameMode,
+    board: nextBoard,
     currentTurn: 'red',
     ply: 0,
     lastMove: null,
-    positionHash,
+    positionHash: nextPositionHash,
     clock: {
       redRemainingMs: Math.max(0, Math.floor(currentRoom.timeControl.initialMs)),
       blackRemainingMs: Math.max(0, Math.floor(currentRoom.timeControl.initialMs)),
@@ -580,6 +634,7 @@ export function computeRematchState(
 
   const nextRoomPatch: Partial<RoomDoc> = {
     status: 'playing',
+    gameMode,
     hostColor: nextHostColor,
     round: nextRound,
     rematchRequestedBy: null,

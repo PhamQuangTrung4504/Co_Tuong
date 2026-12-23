@@ -30,6 +30,21 @@ import type {
   PublicBanqiView,
 } from './types';
 
+export interface BanqiSerializedSnapshot {
+  v: 1;
+  p: Array<[number, string, Color, PieceType, PieceType, 0 | 1]>;
+  t: Color;
+  hm: number;
+  fm: number;
+  cap: {
+    w: Array<[PieceType, PieceType, 0 | 1]>;
+    b: Array<[PieceType, PieceType, 0 | 1]>;
+  };
+  pks: string[];
+  chk: string;
+  rule?: RepetitionRule;
+}
+
 interface BanqiSnapshot {
   board: (BanqiPiece | null)[];
   turn: Color;
@@ -37,6 +52,17 @@ interface BanqiSnapshot {
   fullmoveNumber: number;
   positionKey: string;
   captured: PublicBanqiView['captured'];
+}
+
+function rleEncodePositionKey(key: string): string {
+  return key.replace(/\.{2,}/g, (run) => `:${run.length}`);
+}
+
+function rleDecodePositionKey(encoded: string): string {
+  return encoded.replace(/:(\d+)/g, (_, countStr: string) => {
+    const count = Number.parseInt(countStr, 10);
+    return Number.isFinite(count) && count > 0 ? '.'.repeat(count) : '';
+  });
 }
 
 function cloneCaptured(cap: PublicBanqiView['captured']): PublicBanqiView['captured'] {
@@ -78,6 +104,7 @@ export class BanqiGame {
   private readonly snapshots: BanqiSnapshot[] = [];
   private readonly keyCounts = new Map<string, number>();
   private readonly positionKeys: string[] = [];
+  private readonly checkTrail: Array<{ color: Color; check: boolean }> = [];
   private readonly repetitionRule: RepetitionRule;
   private forcedStatus: GameStatus | null = null;
   private cachedStatus: GameStatus | null = null;
@@ -92,6 +119,104 @@ export class BanqiGame {
 
   get currentTurn(): Color {
     return this.turn;
+  }
+
+  get currentPositionKey(): string {
+    return this.positionKeys[this.positionKeys.length - 1] ?? '';
+  }
+
+  exportSnapshot(): BanqiSerializedSnapshot {
+    const pieces: Array<[number, string, Color, PieceType, PieceType, 0 | 1]> = [];
+    for (let i = 0; i < 90; i++) {
+      const p = this.board[i];
+      if (!p) continue;
+      pieces.push([i, p.id, p.color, p.slotType, p.actualType, p.revealed ? 1 : 0]);
+    }
+
+    const tailStart = Math.max(0, this.positionKeys.length - 1 - this.halfmoveClock);
+    const pks = this.positionKeys.slice(tailStart).map(rleEncodePositionKey);
+    const chk = this.checkTrail
+      .slice(tailStart)
+      .map((entry) => (entry.color === 'w' ? (entry.check ? 'W' : 'w') : entry.check ? 'B' : 'b'))
+      .join('');
+
+    return {
+      v: 1,
+      p: pieces,
+      t: this.turn,
+      hm: this.halfmoveClock,
+      fm: this.fullmoveNumber,
+      cap: {
+        w: this.captured.w.map((c) => [c.slotType, c.actualType, c.wasHidden ? 1 : 0]),
+        b: this.captured.b.map((c) => [c.slotType, c.actualType, c.wasHidden ? 1 : 0]),
+      },
+      pks,
+      chk,
+      rule: this.repetitionRule,
+    };
+  }
+
+  static fromSnapshot(snap: BanqiSerializedSnapshot): BanqiGame {
+    const game = new BanqiGame(undefined, snap.rule ?? 'asian-rules');
+    const board = new Array<BanqiPiece | null>(90).fill(null);
+    for (const tuple of snap.p) {
+      const [idx, id, color, slotType, actualType, revealed] = tuple;
+      if (idx >= 0 && idx < 90) {
+        board[idx] = {
+          id,
+          color,
+          slotType,
+          actualType,
+          revealed: revealed === 1,
+        };
+      }
+    }
+
+    game.board = board;
+    game.turn = snap.t;
+    game.halfmoveClock = snap.hm;
+    game.fullmoveNumber = snap.fm;
+    game.captured = {
+      w: snap.cap.w.map(([slotType, actualType, wasHidden]) => ({
+        slotType,
+        actualType,
+        wasHidden: wasHidden === 1,
+      })),
+      b: snap.cap.b.map(([slotType, actualType, wasHidden]) => ({
+        slotType,
+        actualType,
+        wasHidden: wasHidden === 1,
+      })),
+    };
+
+    game.positionKeys.length = 0;
+    game.keyCounts.clear();
+    if (Array.isArray(snap.pks) && snap.pks.length > 0) {
+      for (const enc of snap.pks) {
+        const key = rleDecodePositionKey(enc);
+        game.positionKeys.push(key);
+        game.keyCounts.set(key, (game.keyCounts.get(key) ?? 0) + 1);
+      }
+    } else {
+      const key = computePublicPositionKey(board, snap.t);
+      game.positionKeys.push(key);
+      game.keyCounts.set(key, 1);
+    }
+
+    game.checkTrail.length = 0;
+    if (typeof snap.chk === 'string') {
+      for (let i = 0; i < snap.chk.length; i++) {
+        const ch = snap.chk[i]!;
+        game.checkTrail.push({
+          color: ch === 'w' || ch === 'W' ? 'w' : 'b',
+          check: ch === 'W' || ch === 'B',
+        });
+      }
+    }
+
+    game.cachedStatus = null;
+    game.forcedStatus = null;
+    return game;
   }
 
   get moves(): ReadonlyArray<BanqiMoveRecord> {
@@ -207,7 +332,7 @@ export class BanqiGame {
     if (count >= 3) {
       const firstIdx = this.positionKeys.indexOf(curKey);
       if (this.repetitionRule === 'asian-rules' && firstIdx >= 0) {
-        const cycleMoves = this.history.slice(firstIdx);
+        const cycleMoves = this.checkTrail.slice(firstIdx);
         const wMoves = cycleMoves.filter((m) => m.color === 'w');
         const bMoves = cycleMoves.filter((m) => m.color === 'b');
         const wPerp = wMoves.length > 0 && wMoves.every((m) => m.check);
@@ -329,6 +454,7 @@ export class BanqiGame {
     const nextKey = computePublicPositionKey(this.board, this.turn);
     this.positionKeys.push(nextKey);
     this.keyCounts.set(nextKey, (this.keyCounts.get(nextKey) ?? 0) + 1);
+    this.checkTrail.push({ color: beforePiece.color, check });
     this.cachedStatus = null;
 
     const record: BanqiMoveRecord = {
@@ -390,6 +516,7 @@ export class BanqiGame {
       const rec = this.history.pop();
       const snap = this.snapshots.pop();
       const curKey = this.positionKeys.pop();
+      this.checkTrail.pop();
       if (!rec || !snap || !curKey) break;
 
       const count = this.keyCounts.get(curKey) ?? 1;

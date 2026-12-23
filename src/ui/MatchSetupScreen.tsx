@@ -56,30 +56,28 @@ export function MatchSetupScreen() {
           </p>
         </div>
 
-        {pendingMode === 'xiangqi' ? (
-          <div className={styles.modeSwitchRow} role="tablist" aria-label="Hình thức thi đấu">
-            <button
-              type="button"
-              role="tab"
-              aria-selected="true"
-              className={`${styles.modeSwitchBtn} ${styles.modeSwitchActive}`}
-              data-testid="setup-ai-tab"
-            >
-              Đấu với AI
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected="false"
-              className={styles.modeSwitchBtn}
-              onClick={() => openOnlineLobby({ tab: 'create' })}
-              data-testid="setup-online-tab"
-            >
-              <IconUsers size={15} />
-              <span>Chơi Online (Bạn bè)</span>
-            </button>
-          </div>
-        ) : null}
+        <div className={styles.modeSwitchRow} role="tablist" aria-label="Hình thức thi đấu">
+          <button
+            type="button"
+            role="tab"
+            aria-selected="true"
+            className={`${styles.modeSwitchBtn} ${styles.modeSwitchActive}`}
+            data-testid="setup-ai-tab"
+          >
+            Đấu với AI
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected="false"
+            className={styles.modeSwitchBtn}
+            onClick={() => openOnlineLobby({ tab: 'create', gameMode: pendingMode })}
+            data-testid="setup-online-tab"
+          >
+            <IconUsers size={15} />
+            <span>Chơi Online (Bạn bè)</span>
+          </button>
+        </div>
 
         <section className={styles.section}>
           <span className={styles.sectionLabel}>Chọn phe cầm quân</span>

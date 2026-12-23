@@ -167,6 +167,69 @@
   color: #ffffff;
 }
 
+.modeGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.55rem;
+}
+
+.modeOption {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 0.12rem;
+  min-height: 52px;
+  padding: 0.52rem 0.78rem;
+  border-radius: var(--radius-md);
+  border: 1.5px solid rgba(218, 178, 114, 0.24);
+  background: rgba(16, 10, 6, 0.58);
+  color: var(--text-on-dark);
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
+}
+
+.modeOption:hover {
+  background: rgba(46, 32, 20, 0.8);
+}
+
+.modeOption strong {
+  font-size: 0.92rem;
+  font-weight: 700;
+  line-height: 1.25;
+  color: #f9f0dc;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.modeOption small {
+  font-size: 0.75rem;
+  line-height: 1.25;
+  color: var(--text-on-dark-muted);
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.modeOptionActive {
+  background: rgba(35, 110, 82, 0.42);
+  border-color: rgba(118, 214, 166, 0.85);
+  box-shadow: inset 0 0 0 1px rgba(146, 232, 190, 0.22);
+}
+
+.modeBadge {
+  background: rgba(35, 110, 82, 0.34);
+  border-color: rgba(118, 214, 166, 0.58);
+  color: #dffbef;
+}
+
 .sideGrid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -397,6 +460,7 @@
     gap: 0.9rem;
   }
 
+  .modeGrid,
   .sideGrid,
   .timeGrid {
     grid-template-columns: 1fr;

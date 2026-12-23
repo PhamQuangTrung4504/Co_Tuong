@@ -7,7 +7,9 @@ import {
   normalizeRoomCode,
   ONLINE_TIME_PRESET_ORDER,
   ONLINE_TIME_PRESETS,
+  resolveOnlineGameMode,
   type OnlineColor,
+  type OnlineGameMode,
   type OnlineTimePresetId,
 } from '../online/types';
 import btn from './GameButton.module.css';
@@ -31,6 +33,7 @@ export function OnlineLobbyScreen() {
   const roomId = useOnlineStore((s) => s.roomId);
   const room = useOnlineStore((s) => s.room);
   const initialTab = useOnlineStore((s) => s.initialTab);
+  const initialGameMode = useOnlineStore((s) => s.initialGameMode);
   const prefillCode = useOnlineStore((s) => s.prefillCode);
   const loading = useOnlineStore((s) => s.loading);
   const errorMessage = useOnlineStore((s) => s.errorMessage);
@@ -45,6 +48,7 @@ export function OnlineLobbyScreen() {
   const uid = useOnlineStore((s) => s.uid);
 
   const [tab, setTab] = useState<'create' | 'join'>(initialTab);
+  const [gameMode, setGameMode] = useState<OnlineGameMode>(initialGameMode);
   const [hostColor, setHostColor] = useState<OnlineColor>('red');
   const [timePresetId, setTimePresetId] = useState<OnlineTimePresetId>('15m_0s');
   const [joinCode, setJoinCode] = useState<string>(prefillCode);
@@ -55,8 +59,16 @@ export function OnlineLobbyScreen() {
   }, [initialTab]);
 
   useEffect(() => {
+    setGameMode(initialGameMode);
+  }, [initialGameMode]);
+
+  useEffect(() => {
     if (prefillCode) setJoinCode(prefillCode);
   }, [prefillCode]);
+
+  const activeMode =
+    phase === 'waiting' && room ? resolveOnlineGameMode(room.gameMode) : gameMode;
+  const activeModeLabel = activeMode === 'banqi' ? 'Cờ Úp (Việt Nam)' : 'Cờ Tướng';
 
   const inviteUrl = roomId ? buildInviteUrl(roomId) : '';
 
@@ -114,9 +126,9 @@ export function OnlineLobbyScreen() {
             <span>{phase === 'waiting' ? 'Hủy phòng' : 'Quay lại'}</span>
           </button>
 
-          <span className={styles.onlinePill}>
+          <span className={styles.onlinePill} data-testid="online-lobby-mode-pill">
             <IconWifi size={14} />
-            <span>Cờ Tướng Online 1vs1</span>
+            <span>{activeMode === 'banqi' ? 'Cờ Úp Online 1vs1' : 'Cờ Tướng Online 1vs1'}</span>
           </span>
         </header>
 
@@ -177,6 +189,9 @@ export function OnlineLobbyScreen() {
               <div className={styles.invitePreview}>{inviteUrl}</div>
 
               <div className={styles.roomMetaRow}>
+                <span className={`${styles.metaBadge} ${styles.modeBadge}`} data-testid="waiting-mode-badge">
+                  Chế độ: {activeModeLabel}
+                </span>
                 <span className={styles.metaBadge}>
                   Phe của bạn: {room.hostColor === 'red' ? 'Quân Đỏ (đi trước)' : 'Quân Đen'}
                 </span>
@@ -264,6 +279,38 @@ export function OnlineLobbyScreen() {
             {tab === 'create' ? (
               <>
                 <div className={styles.field}>
+                  <span className={styles.label}>Chọn chế độ chơi</span>
+                  <div className={styles.modeGrid} role="radiogroup" aria-label="Chọn chế độ chơi">
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={gameMode === 'xiangqi'}
+                      className={`${styles.modeOption} ${
+                        gameMode === 'xiangqi' ? styles.modeOptionActive : ''
+                      }`}
+                      onClick={() => setGameMode('xiangqi')}
+                      data-testid="online-mode-xiangqi"
+                    >
+                      <strong>Cờ Tướng</strong>
+                      <small>32 quân ngửa tiêu chuẩn</small>
+                    </button>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={gameMode === 'banqi'}
+                      className={`${styles.modeOption} ${
+                        gameMode === 'banqi' ? styles.modeOptionActive : ''
+                      }`}
+                      onClick={() => setGameMode('banqi')}
+                      data-testid="online-mode-banqi"
+                    >
+                      <strong>Cờ Úp (Việt Nam)</strong>
+                      <small>2 Tướng ngửa, 30 quân úp</small>
+                    </button>
+                  </div>
+                </div>
+
+                <div className={styles.field}>
                   <span className={styles.label}>Chọn phe cầm quân</span>
                   <div className={styles.sideGrid}>
                     <button
@@ -338,6 +385,7 @@ export function OnlineLobbyScreen() {
                     void createNewRoom({
                       hostColor,
                       timeControl: ONLINE_TIME_PRESETS[timePresetId].timeControl,
+                      gameMode,
                     })
                   }
                   data-testid="online-create-room-btn"

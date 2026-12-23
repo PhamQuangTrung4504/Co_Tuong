@@ -3,6 +3,8 @@ import { create } from 'zustand';
 import { SoundManager } from '../audio/SoundManager';
 import type { UserSettings } from '../persistence/settingsStore';
 import type { BoardRenderer3D, RenderPieceItem } from '../renderer/BoardRenderer3D';
+import { BanqiGame } from '../rules/banqi/game';
+import { findBanqiGeneral } from '../rules/banqi/moveGen';
 import {
   oppositeColor,
   squareIndex,
@@ -14,6 +16,11 @@ import {
 } from '../rules/types';
 import { findGeneral, ucciToMove } from '../rules/xiangqi/board';
 import { XiangqiGame } from '../rules/xiangqi/game';
+import {
+  computeBanqiPositionHash,
+  computeCapturedFromBanqi,
+  deserializeBanqiGame,
+} from './banqiCodec';
 import {
   useGameStore,
   type ActiveCaptureFlight,
@@ -69,11 +76,13 @@ import {
   ONLINE_TIME_PRESETS,
   onlineColorToRuleColor,
   REMATCH_TIMEOUT_MS,
+  resolveOnlineGameMode,
   updateLocalPeerTracker,
   type ChatMessage,
   type LocalPeerTracker,
   type MatchDoc,
   type OnlineColor,
+  type OnlineGameMode,
   type OnlineTimeControl,
   type RoomDoc,
 } from './types';
@@ -115,6 +124,7 @@ interface OnlineStoreState {
   match: MatchDoc | null;
   myColor: Color | null;
   initialTab: 'create' | 'join';
+  initialGameMode: OnlineGameMode;
   prefillCode: string;
 
   selectedSquare: Square | null;
@@ -130,6 +140,7 @@ interface OnlineStoreState {
   pendingCaptureTray: { attackerColor: Color; count: number } | null;
   justArrivedTray: { attackerColor: Color; index: number } | null;
   hoveredPieceTooltip: PieceTooltipInfo | null;
+  revealBannerText: string | null;
 
   chatMessages: ChatMessage[];
   unreadChatCount: number;
@@ -157,7 +168,11 @@ interface OnlineStoreState {
   rematchBusy: boolean;
 
   bootstrapFromUrlOrSession: () => void;
-  openOnlineLobby: (opts?: { tab?: 'create' | 'join'; prefillCode?: string }) => void;
+  openOnlineLobby: (opts?: {
+    tab?: 'create' | 'join';
+    prefillCode?: string;
+    gameMode?: OnlineGameMode;
+  }) => void;
   closeOnlineMode: (notice?: string) => void;
   setDisplayName: (name: string) => void;
   clearError: () => void;
@@ -167,7 +182,11 @@ interface OnlineStoreState {
   setConfirmKickOpen: (open: boolean) => void;
   setChatOpen: (open: boolean) => void;
 
-  createNewRoom: (opts: { hostColor: OnlineColor; timeControl: OnlineTimeControl }) => Promise<void>;
+  createNewRoom: (opts: {
+    hostColor: OnlineColor;
+    timeControl: OnlineTimeControl;
+    gameMode?: OnlineGameMode;
+  }) => Promise<void>;
   joinExistingRoom: (rawCode: string) => Promise<void>;
   cancelWaitingRoom: () => Promise<void>;
   leaveMatch: (opts?: { cleanup?: boolean; returnToLobby?: boolean }) => Promise<void>;
@@ -196,10 +215,12 @@ interface OnlineStoreState {
 const soundManager = new SoundManager();
 let rendererRef: BoardRenderer3D | null = null;
 let onlineGame: XiangqiGame | null = null;
+let onlineBanqiGame: BanqiGame | null = null;
 let onlineIdGrid: (string | null)[] = new Array(90).fill(null);
 let localPly = -1;
 let localRound = 1;
 let rematchCountdownIntervalId: ReturnType<typeof setInterval> | null = null;
+let revealBannerTimer: ReturnType<typeof setTimeout> | null = null;
 
 let roomUnsub: Unsubscribe | null = null;
 let matchUnsub: Unsubscribe | null = null;
@@ -605,6 +626,37 @@ function toRenderItems(
   return items;
 }
 
+/**
+ * Strictly reads `getPublicView()` so unrevealed Banqi pieces never carry
+ * `actualType` into Three.js meshes or DOM attributes.
+ */
+function toBanqiRenderItems(game: BanqiGame): RenderPieceItem[] {
+  const publicView = game.getPublicView();
+  const items: RenderPieceItem[] = [];
+  for (let sq = 0; sq < 90; sq++) {
+    const p = publicView.board[sq];
+    if (!p) continue;
+    items.push({
+      id: p.id,
+      color: p.color,
+      displayType: p.revealed ? p.actualType : null,
+      revealed: p.revealed,
+      square: { file: sq % 9, rank: Math.floor(sq / 9) },
+    });
+  }
+  return items;
+}
+
+function showRevealToast(text: string): void {
+  if (revealBannerTimer) clearTimeout(revealBannerTimer);
+  useOnlineStore.setState({ revealBannerText: text });
+  revealBannerTimer = setTimeout(() => {
+    if (useOnlineStore.getState().revealBannerText === text) {
+      useOnlineStore.setState({ revealBannerText: null });
+    }
+  }, 2400);
+}
+
 function showWarningAlert(
   severity: WarningAlert['severity'],
   title: string,
@@ -631,6 +683,22 @@ function updateRendererLock(): void {
 }
 
 function syncCheckMarkers(): void {
+  if (onlineBanqiGame) {
+    const st = onlineBanqiGame.status();
+    if (!st.inCheck) {
+      rendererRef?.setCheckState(null, []);
+      useOnlineStore.setState({ inCheck: false, checkingSquares: [] });
+      return;
+    }
+    const genSq = findBanqiGeneral(
+      onlineBanqiGame.getPublicView().board,
+      onlineBanqiGame.currentTurn,
+    );
+    const attackers = onlineBanqiGame.getCheckingSquares(onlineBanqiGame.currentTurn);
+    rendererRef?.setCheckState(genSq, attackers);
+    useOnlineStore.setState({ inCheck: true, checkingSquares: attackers });
+    return;
+  }
   if (!onlineGame) {
     rendererRef?.setCheckState(null, []);
     return;
@@ -666,6 +734,7 @@ function maybeLoadOpponentName(match: MatchDoc, uid: string): void {
 
 function resetLocalBoardState(): void {
   onlineGame = null;
+  onlineBanqiGame = null;
   onlineIdGrid = new Array(90).fill(null);
   localPly = -1;
   localRound = 1;
@@ -675,6 +744,10 @@ function resetLocalBoardState(): void {
   peerTrackerRoomId = null;
   stopRematchCountdown();
   clearCaptureFlightTimers();
+  if (revealBannerTimer) {
+    clearTimeout(revealBannerTimer);
+    revealBannerTimer = null;
+  }
   if (animSafetyTimer) {
     clearTimeout(animSafetyTimer);
     animSafetyTimer = null;
@@ -710,6 +783,7 @@ function exitRoomToMenu(noticeMessage?: string): void {
     confirmResignOpen: false,
     confirmKickOpen: false,
     loading: false,
+    revealBannerText: null,
     finishedSnapshot: null,
     rematchCountdownSec: 0,
     roomCleanedUp: false,
@@ -728,14 +802,8 @@ function hardSyncFromMatch(match: MatchDoc): void {
   clearCaptureFlightTimers();
   rendererRef?.cancelAnimations();
 
-  onlineGame = new XiangqiGame(match.board);
-  onlineIdGrid = buildXiangqiIdGrid(onlineGame.getPosition().board);
-  localPly = match.ply;
-
-  const captured = computeCapturedFromFen(match.board);
-  const turn = onlineColorToRuleColor(match.currentTurn);
-  const status = onlineGame.status();
   const s = useOnlineStore.getState();
+  const gameMode = resolveOnlineGameMode(match.gameMode ?? s.room?.gameMode);
 
   let lastMove: Move | null = null;
   if (match.lastMove) {
@@ -745,6 +813,60 @@ function hardSyncFromMatch(match: MatchDoc): void {
       lastMove = null;
     }
   }
+
+  if (gameMode === 'banqi') {
+    onlineGame = null;
+    onlineIdGrid = new Array(90).fill(null);
+    try {
+      onlineBanqiGame = deserializeBanqiGame(match.board);
+    } catch {
+      useOnlineStore.setState({
+        connectionLost: true,
+        errorMessage: 'Không thể đọc trạng thái bàn cờ Cờ Úp.',
+      });
+      return;
+    }
+    localPly = match.ply;
+
+    const captured = computeCapturedFromBanqi(onlineBanqiGame);
+    const turn = onlineColorToRuleColor(match.currentTurn);
+    const status = onlineBanqiGame.status();
+
+    if (rendererRef) {
+      rendererRef.setPerspective(s.myColor ?? 'w');
+      rendererRef.syncBoard(toBanqiRenderItems(onlineBanqiGame), false);
+      rendererRef.setSelection(null, [], () => false);
+      rendererRef.setLastMove(lastMove);
+    }
+
+    useOnlineStore.setState({
+      turn,
+      selectedSquare: null,
+      legalMovesForSelected: [],
+      inCheck: status.inCheck,
+      checkingSquares: status.inCheck ? onlineBanqiGame.getCheckingSquares(turn) : [],
+      capturedByRed: captured.byRed,
+      capturedByBlack: captured.byBlack,
+      isAnimating: false,
+      activeCaptureFlight: null,
+      pendingCaptureTray: null,
+      justArrivedTray: null,
+      revealBannerText: null,
+    });
+
+    syncCheckMarkers();
+    updateRendererLock();
+    return;
+  }
+
+  onlineBanqiGame = null;
+  onlineGame = new XiangqiGame(match.board);
+  onlineIdGrid = buildXiangqiIdGrid(onlineGame.getPosition().board);
+  localPly = match.ply;
+
+  const captured = computeCapturedFromFen(match.board);
+  const turn = onlineColorToRuleColor(match.currentTurn);
+  const status = onlineGame.status();
 
   if (rendererRef) {
     rendererRef.setPerspective(s.myColor ?? 'w');
@@ -765,6 +887,7 @@ function hardSyncFromMatch(match: MatchDoc): void {
     activeCaptureFlight: null,
     pendingCaptureTray: null,
     justArrivedTray: null,
+    revealBannerText: null,
   });
 
   syncCheckMarkers();
@@ -772,6 +895,145 @@ function hardSyncFromMatch(match: MatchDoc): void {
 }
 
 function applyIncrementalMatchUpdate(match: MatchDoc): void {
+  const gameMode = resolveOnlineGameMode(match.gameMode ?? useOnlineStore.getState().room?.gameMode);
+
+  if (gameMode === 'banqi') {
+    if (!onlineBanqiGame || !match.lastMove || match.ply !== localPly + 1) {
+      hardSyncFromMatch(match);
+      return;
+    }
+
+    let move: Move;
+    try {
+      move = ucciToMove(`${match.lastMove.from}${match.lastMove.to}`);
+    } catch {
+      hardSyncFromMatch(match);
+      return;
+    }
+
+    if (!onlineBanqiGame.isLegal(move)) {
+      hardSyncFromMatch(match);
+      return;
+    }
+
+    const record = onlineBanqiGame.move(move);
+    localPly = match.ply;
+
+    if (computeBanqiPositionHash(onlineBanqiGame) !== match.positionHash) {
+      hardSyncFromMatch(match);
+      return;
+    }
+
+    const captured = computeCapturedFromBanqi(onlineBanqiGame);
+    const turn = onlineColorToRuleColor(match.currentTurn);
+    const prevHistory = useOnlineStore.getState().moveHistory;
+    const entry: DisplayMoveEntry = {
+      ply: match.ply,
+      color: record.color,
+      ucci: record.ucci,
+      notation: record.notation,
+      check: record.check,
+      revealedType: record.revealedType,
+    };
+
+    if (record.revealedType) {
+      const sideLabel = record.color === 'w' ? 'Đỏ' : 'Đen';
+      showRevealToast(`${sideLabel} lật được quân ${PIECE_VN_MAP[record.revealedType]}`);
+    }
+
+    useOnlineStore.setState({
+      turn,
+      selectedSquare: null,
+      legalMovesForSelected: [],
+      moveHistory: [...prevHistory, entry],
+      capturedByRed: captured.byRed,
+      capturedByBlack: captured.byBlack,
+      isAnimating: Boolean(rendererRef),
+    });
+
+    rendererRef?.setSelection(null, [], () => false);
+    rendererRef?.setLastMove(record.move);
+
+    syncSoundEnabled();
+    if (!rendererRef) {
+      if (record.check) soundManager.playCheck();
+      else if (record.wasHiddenMove) soundManager.playFlip();
+      else if (record.captured) soundManager.playCapture();
+      else soundManager.playMove();
+      syncCheckMarkers();
+      updateRendererLock();
+      return;
+    }
+
+    updateRendererLock();
+    const capInfo = record.captured;
+    if (capInfo) {
+      useOnlineStore.setState({
+        pendingCaptureTray: { attackerColor: record.color, count: 1 },
+      });
+    }
+
+    if (animSafetyTimer) clearTimeout(animSafetyTimer);
+    const finishAnim = () => {
+      if (animSafetyTimer) {
+        clearTimeout(animSafetyTimer);
+        animSafetyTimer = null;
+      }
+      useOnlineStore.setState({ isAnimating: false });
+      syncCheckMarkers();
+      updateRendererLock();
+    };
+    animSafetyTimer = setTimeout(finishAnim, 1800);
+
+    rendererRef.animateMove(
+      {
+        pieceId: record.movedPieceId,
+        from: record.move.from,
+        to: record.move.to,
+        capturedId: capInfo?.id ?? null,
+        flipReveal: record.revealedType
+          ? { color: record.color, revealedType: record.revealedType }
+          : null,
+        soundHooks: {
+          onPickup: () => soundManager.playPickup(),
+          onFlip: () => {
+            if (record.check) soundManager.playCheck();
+            else soundManager.playFlip();
+          },
+          onImpact: () => {
+            if (record.check) soundManager.playCheck();
+            else soundManager.playCapture();
+          },
+          onLanding: () => {
+            if (record.check) soundManager.playCheck();
+            else if (!record.wasHiddenMove && !capInfo) soundManager.playMove();
+          },
+        },
+        onCaptureHandoff: capInfo
+          ? (info) => {
+              const flightId = ++captureFlightCounter;
+              const reduced = useGameStore.getState().settings.reducedMotion;
+              useOnlineStore.setState({
+                activeCaptureFlight: {
+                  id: flightId,
+                  attackerColor: record.color,
+                  capturedColor: capInfo.color,
+                  capturedType: capInfo.actualType,
+                  wasHidden: capInfo.wasHidden,
+                  startX: info.startX,
+                  startY: info.startY,
+                  startDiameterPx: info.startDiameterPx,
+                  durationMs: reduced ? 160 : 380,
+                },
+              });
+            }
+          : undefined,
+      },
+      finishAnim,
+    );
+    return;
+  }
+
   if (!onlineGame || !match.lastMove || match.ply !== localPly + 1) {
     hardSyncFromMatch(match);
     return;
@@ -1190,6 +1452,7 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => ({
   match: null,
   myColor: null,
   initialTab: 'create',
+  initialGameMode: 'xiangqi',
   prefillCode: '',
 
   selectedSquare: null,
@@ -1205,6 +1468,7 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => ({
   pendingCaptureTray: null,
   justArrivedTray: null,
   hoveredPieceTooltip: null,
+  revealBannerText: null,
 
   chatMessages: [],
   unreadChatCount: 0,
@@ -1312,6 +1576,7 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => ({
       active: true,
       phase: 'lobby',
       initialTab: opts?.tab ?? 'create',
+      initialGameMode: opts?.gameMode ?? 'xiangqi',
       prefillCode: opts?.prefillCode ?? '',
       errorMessage: null,
       connectionLost: false,
@@ -1372,12 +1637,13 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => ({
     });
   },
 
-  async createNewRoom({ hostColor, timeControl }) {
+  async createNewRoom({ hostColor, timeControl, gameMode }) {
     set({ loading: true, errorMessage: null, connectionLost: false });
     try {
       const { roomId, uid, displayName, room } = await createRoom({
         hostColor,
         timeControl,
+        gameMode: resolveOnlineGameMode(gameMode ?? get().initialGameMode),
         displayName: get().displayName,
       });
       resetLocalBoardState();
@@ -1603,12 +1869,29 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => ({
     renderer.setReducedMotion(settings.reducedMotion);
 
     if (s.match) {
-      if (!onlineGame) {
-        onlineGame = new XiangqiGame(s.match.board);
-        onlineIdGrid = buildXiangqiIdGrid(onlineGame.getPosition().board);
-        localPly = s.match.ply;
+      const gameMode = resolveOnlineGameMode(s.match.gameMode ?? s.room?.gameMode);
+      if (gameMode === 'banqi') {
+        if (!onlineBanqiGame) {
+          try {
+            onlineBanqiGame = deserializeBanqiGame(s.match.board);
+            onlineGame = null;
+            localPly = s.match.ply;
+          } catch {
+            onlineBanqiGame = null;
+          }
+        }
+        if (onlineBanqiGame) {
+          renderer.syncBoard(toBanqiRenderItems(onlineBanqiGame), true);
+        }
+      } else {
+        if (!onlineGame) {
+          onlineGame = new XiangqiGame(s.match.board);
+          onlineBanqiGame = null;
+          onlineIdGrid = buildXiangqiIdGrid(onlineGame.getPosition().board);
+          localPly = s.match.ply;
+        }
+        renderer.syncBoard(toRenderItems(onlineGame.getPosition().board, onlineIdGrid), true);
       }
-      renderer.syncBoard(toRenderItems(onlineGame.getPosition().board, onlineIdGrid), true);
       if (s.match.lastMove) {
         try {
           renderer.setLastMove(ucciToMove(`${s.match.lastMove.from}${s.match.lastMove.to}`));
@@ -1631,7 +1914,7 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => ({
   handleSquareSelect(sq) {
     const s = get();
     if (
-      !onlineGame ||
+      (!onlineGame && !onlineBanqiGame) ||
       s.phase !== 'playing' ||
       s.match?.result.status !== 'playing' ||
       s.isAnimating ||
@@ -1645,7 +1928,48 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => ({
     syncSoundEnabled();
     soundManager.unlock();
 
-    const pos = onlineGame.getPosition();
+    if (onlineBanqiGame) {
+      const view = onlineBanqiGame.getPublicView();
+      const piece = view.board[squareIndex(sq.file, sq.rank)];
+
+      if (s.selectedSquare) {
+        if (s.selectedSquare.file === sq.file && s.selectedSquare.rank === sq.rank) {
+          set({ selectedSquare: null, legalMovesForSelected: [] });
+          rendererRef?.setSelection(null, [], () => false);
+          return false;
+        }
+        const matched = s.legalMovesForSelected.find(
+          (m) => m.to.file === sq.file && m.to.rank === sq.rank,
+        );
+        if (matched) {
+          get().handleMoveAttempt(matched);
+          return true;
+        }
+        if (!piece || piece.color !== s.myColor) {
+          get().handleMoveAttempt({ from: s.selectedSquare, to: sq });
+          return false;
+        }
+      }
+
+      if (piece && piece.color === s.myColor) {
+        const legal = onlineBanqiGame.legalMovesFrom(sq);
+        set({ selectedSquare: sq, legalMovesForSelected: legal });
+        rendererRef?.setSelection(
+          sq,
+          legal,
+          (target) => view.board[squareIndex(target.file, target.rank)] !== null,
+        );
+        soundManager.playSelect();
+        return true;
+      }
+
+      set({ selectedSquare: null, legalMovesForSelected: [] });
+      rendererRef?.setSelection(null, [], () => false);
+      return false;
+    }
+
+    const activeXiangqi = onlineGame!;
+    const pos = activeXiangqi.getPosition();
     const piece = pos.board[squareIndex(sq.file, sq.rank)];
 
     if (s.selectedSquare) {
@@ -1668,7 +1992,7 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => ({
     }
 
     if (piece && piece.color === s.myColor) {
-      const legal = onlineGame.legalMovesFrom(sq);
+      const legal = activeXiangqi.legalMovesFrom(sq);
       set({ selectedSquare: sq, legalMovesForSelected: legal });
       rendererRef?.setSelection(
         sq,
@@ -1687,7 +2011,7 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => ({
   handleMoveAttempt(move) {
     const s = get();
     if (
-      !onlineGame ||
+      (!onlineGame && !onlineBanqiGame) ||
       !s.roomId ||
       !s.uid ||
       !s.room ||
@@ -1705,7 +2029,9 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => ({
       return;
     }
 
-    const validation = onlineGame.validateMove(move);
+    const validation = onlineBanqiGame
+      ? onlineBanqiGame.validateMove(move)
+      : onlineGame!.validateMove(move);
     if (!validation.valid) {
       syncSoundEnabled();
       soundManager.playClockWarning(true);
@@ -1750,13 +2076,45 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => ({
   },
 
   handlePieceHover(info) {
-    if (!info || !onlineGame) {
+    if (!info || (!onlineGame && !onlineBanqiGame)) {
       if (get().hoveredPieceTooltip !== null) {
         set({ hoveredPieceTooltip: null });
       }
       return;
     }
-    const piece = onlineGame.getPosition().board[squareIndex(info.square.file, info.square.rank)];
+    const sqIdx = squareIndex(info.square.file, info.square.rank);
+    if (onlineBanqiGame) {
+      const piece = onlineBanqiGame.getPublicView().board[sqIdx];
+      if (!piece) {
+        set({ hoveredPieceTooltip: null });
+        return;
+      }
+      const sideLabel = piece.color === 'w' ? 'Đỏ' : 'Đen';
+      if (piece.revealed && piece.actualType) {
+        set({
+          hoveredPieceTooltip: {
+            label: `${PIECE_VN_MAP[piece.actualType]} (${sideLabel})`,
+            sublabel:
+              piece.actualType === 'a' || piece.actualType === 'b'
+                ? 'Đã mở · Được phép qua sông'
+                : 'Đã mở',
+            clientX: info.clientX,
+            clientY: info.clientY,
+          },
+        });
+      } else {
+        set({
+          hoveredPieceTooltip: {
+            label: `Quân Úp (${sideLabel})`,
+            sublabel: `Đi nước đầu theo luật ${PIECE_VN_MAP[piece.slotType]}`,
+            clientX: info.clientX,
+            clientY: info.clientY,
+          },
+        });
+      }
+      return;
+    }
+    const piece = onlineGame!.getPosition().board[sqIdx];
     if (!piece) {
       set({ hoveredPieceTooltip: null });
       return;

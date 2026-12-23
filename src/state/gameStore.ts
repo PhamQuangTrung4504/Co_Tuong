@@ -132,6 +132,7 @@ interface GameStoreState {
   confirmModal: ConfirmActionType;
   settingsOpen: boolean;
   rulesOpen: boolean;
+  rulesSection: string | null;
 
   openSetup: (mode: GameMode) => void;
   backToMenuFromSetup: () => void;
@@ -164,7 +165,7 @@ interface GameStoreState {
   updateSettings: (patch: Partial<UserSettings>) => void;
   setConfirmModal: (action: ConfirmActionType) => void;
   setSettingsOpen: (open: boolean) => void;
-  setRulesOpen: (open: boolean) => void;
+  setRulesOpen: (open: boolean, sectionId?: string) => void;
   preloadXiangqiEngine: () => void;
 }
 
@@ -507,6 +508,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   confirmModal: null,
   settingsOpen: false,
   rulesOpen: false,
+  rulesSection: null,
 
   preloadXiangqiEngine() {
     void getXiangqiEngine().init();
@@ -1349,8 +1351,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     set({ settingsOpen: open });
   },
 
-  setRulesOpen(open) {
-    set({ rulesOpen: open });
+  setRulesOpen(open, sectionId) {
+    set({ rulesOpen: open, rulesSection: open ? (sectionId ?? null) : null });
   },
 }));
 
